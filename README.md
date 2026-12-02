@@ -4,7 +4,7 @@ Ready-to-use [mise](https://mise.jdx.dev) tasks, grouped into **stacks**, that b
 
 Tasks **check** that the tools they need are present (and recent enough), but **never install** them. Each stack also has a Docker image holding its tools and tasks, and a **golden** image holds every stack.
 
-> Status: POC. Two stacks (`jvm`, `node`), one task each (`maven:build`, `npm:build`).
+> Status: POC. Three stacks (`jvm`, `node`, `release`), with `maven:build`, `npm:build`, `git:next-version` and `git:changelog`.
 
 ## Stacks
 
@@ -12,8 +12,9 @@ Tasks **check** that the tools they need are present (and recent enough), but **
 |---|---|---|---|
 | `jvm` | `maven:build` | java >= 17, mvn >= 3.9.0 (`./mvnw` as a fallback) | temurin 25, maven 3.10 |
 | `node` | `npm:build` | node >= 22, npm >= 10 | node 24 (with its npm) |
+| `release` | `git:next-version`, `git:changelog` | git >= 2.30; uv + python >= 3.11 (next-version), deno (changelog) | uv 0.13, python 3.14, deno 2 |
 
-A stack is the unit you include; a task's prefix is the tool it drives (`maven:`, `npm:`).
+A stack is the unit you include; a task's prefix is the tool it drives (`maven:`, `npm:`). Every stack also has a **`<stack>-tools`** task (`jvm-tools`, `node-tools`, `release-tools`) that prints the mise tools it needs (see [below](#stack-tools)).
 
 ## Usage in a project
 
@@ -29,6 +30,7 @@ includes = [
   "mise-tasks",                # includes replaces the default folders
   "git::https://github.com/nzuguem/ci-cd-functions.git//stacks/jvm?ref=main",
   "git::https://github.com/nzuguem/ci-cd-functions.git//stacks/node?ref=main",
+  "git::https://github.com/nzuguem/ci-cd-functions.git//stacks/release?ref=main",
 ]
 ```
 
@@ -38,7 +40,25 @@ mise run maven:build --goals "clean verify" -P ci
 mise run maven:build --skip-tests --dry-run
 mise run npm:build                                    # npm install (npm ci in CI) + npm run build
 mise run npm:build --script test --dir frontend
+mise run git:next-version                             # e.g. 1.4.0, from the last tag and the commits since
+mise run git:changelog --from v1.2.0 --to v1.3.0       # Markdown changelog of a range
 ```
+
+### `<stack>-tools`
+
+Without the images, the project has to provide the tools itself. `mise run <stack>-tools` prints them in `mise.toml` format, with the versions installed and tested in the stack's image (`images/<stack>/mise.toml`, printed as is):
+
+```sh
+mise run jvm-tools
+# mise tools of the ci-cd-functions jvm stack (versions of its image)
+# [tools]
+# java = "temurin-25"
+# maven = "3.10"
+
+mise run release-tools >> mise.toml   # then fix duplicate [tools] tables, and mise install
+```
+
+These are known good versions, not the only ones that work: the tasks only check the minimum versions listed in the table above. Tools that come from the system rather than mise, such as `git` for the `release` stack, are not listed.
 
 Always pin a **tag or SHA**, never a branch. A full example is in [`examples/consumer`](examples/consumer).
 
@@ -104,6 +124,76 @@ As with Maven, values starting with `-` must be given with `=`. They are split o
 
 `--ca-certs` / `CICDFN_CA_CERTS` take the same files and folders as for Maven (PEM, bundles included, or DER). They are gathered in a temporary PEM bundle (in `RUNNER_TEMP` or `TMPDIR`, deleted when the task ends) passed to node, and so to npm, through `NODE_EXTRA_CA_CERTS`. A `NODE_EXTRA_CA_CERTS` already set by the caller is kept in the bundle.
 
+### `git:next-version`
+
+| Flag | Default | Effect |
+|---|---|---|
+| `--tag-prefix <prefix>` | `v` | Prefix of the version tags (`--tag-prefix ""` for bare `1.2.3` tags) |
+| `--initial <version>` | `0.1.0` | Version printed when no version tag exists yet (`X.Y.Z`) |
+
+Prints the next version on **stdout** (logs stay on stderr), so `version="$(mise run git:next-version)"` works. The last version is the highest `<prefix>X.Y.Z` tag merged into `HEAD` (pre-release tags such as `v2.0.0-rc1` are ignored). The bump comes from the [Conventional Commits](https://www.conventionalcommits.org) made since that tag; the highest one wins:
+
+| Commits since the tag | Bump |
+|---|---|
+| `type!: ...`, or a `BREAKING CHANGE:` footer | major |
+| `feat: ...` | minor |
+| `fix: ...`, `perf: ...` | patch |
+| anything else (or no commit) | none: the last version is printed again |
+
+Each commit since the tag is logged on stderr with the bump it causes, newest first, so you can see why the version moves:
+
+```
+[cicdfn] 3 commit(s) since v1.2.3: major bump
+[cicdfn]   minor  bb2cb52 feat(api): new flag
+[cicdfn]   -      707ba7d chore: deps
+[cicdfn]   major  5d20816 refactor: config (BREAKING CHANGE footer)
+[cicdfn] OK git:next-version 1.2.3 -> 2.0.0
+```
+
+When `GITHUB_OUTPUT` is set (GitHub Actions), the task also writes `version`, `previous` and `bump` (`major`, `minor`, `patch`, `none` or `initial`) to it. On a shallow clone it warns, since tags and commits may be missing: use `actions/checkout` with `fetch-depth: 0`. The task only reads the repository; it never creates a tag.
+
+```yaml
+- uses: actions/checkout@v4
+  with: { fetch-depth: 0 }
+- id: version
+  run: mise run git:next-version
+- run: echo "next release is ${{ steps.version.outputs.version }}"
+```
+
+This task is written in **Python** (see [Python tasks](#python-tasks)).
+
+### `git:changelog`
+
+| Flag | Default | Effect |
+|---|---|---|
+| `--from <ref>` | last version tag before `--to` | Start of the range, excluded (tag, SHA, branch) |
+| `--to <ref>` | `HEAD` | End of the range, included |
+| `--tag-prefix <prefix>` | `v` | Prefix of the version tags |
+| `--title <title>` | version of `--to`, or `Unreleased` | Title of the changelog section |
+| `-o, --output <file>` | | Write to this file (overwritten) instead of stdout |
+
+Prints a Markdown changelog of the Conventional Commits in `<from>..<to>`, with the same rules as `git:next-version`. Without `--from`, the range starts at the highest `<prefix>X.Y.Z` tag merged into `--to`, other than a tag on `--to` itself. So `--to v1.3.0` alone gives the changes of 1.3.0, and no flag at all gives the unreleased changes. With no such tag, the whole history is used. An unknown ref fails with code 2.
+
+```md
+## 2.0.0 (2026-12-02)
+
+### ⚠ Breaking changes
+- **config:** the config file moved (837aae7)
+
+### Features
+- **api:** new flag (729087c)
+
+### Bug fixes
+- null check (3521df5)
+```
+
+- Title: `--title`, otherwise the version of `--to` when it is a version tag, otherwise `Unreleased`. The date is the date of the `--to` commit.
+- Sections, each left out when empty: *Breaking changes* (`type!:`, or the text of the `BREAKING CHANGE:` footer), *Features* (`feat`), *Bug fixes* (`fix`), *Performance* (`perf`). A breaking commit appears in both its section and *Breaking changes*.
+- Other types (`chore`, `docs`, `ci`...) are left out of the changelog. They are only counted in the summary logged on stderr.
+- The task never writes to the repository unless `--output` is given (no tag, no commit).
+
+This task is written in **TypeScript** (see [TypeScript tasks](#typescript-tasks)).
+
 ## Images
 
 | Image | Content |
@@ -128,7 +218,7 @@ jobs:
 
 The tasks are loaded from the image's system config (`/etc/mise/config.toml`), so the project needs no include. If the project's `mise.toml` has its own `task_config.includes`, those override the image's: run with `MISE_IGNORED_CONFIG_PATHS="$PWD/mise.toml"` to use only the image's tasks.
 
-The images work with a non-root user (the mise cache goes to `/tmp`). They also contain `git`.
+The images work with a non-root user (the mise, uv and deno caches go to `/tmp`). They also contain `git`.
 
 ## Task conventions
 
@@ -149,12 +239,52 @@ The images work with a non-root user (the mise cache goes to `/tmp`). They also 
   Colors are on when stderr is a terminal or `CI=true` (GitHub Actions, GitLab CI), and off when `NO_COLOR` is set. `FORCE_COLOR` forces them on; `CICDFN_COLOR=always|never` overrides everything.
 - On GitHub Actions, warnings and errors are emitted as `::warning::` / `::error::` annotations (uncolored, GitHub renders them).
 
+### Python tasks
+
+A task can also be a Python script, started by [uv](https://docs.astral.sh/uv/) through its shebang:
+
+```python
+#!/usr/bin/env -S uv run --script --quiet --offline --no-python-downloads
+#MISE description="..."
+#MISE dir="{{cwd}}"
+#USAGE flag "--my-flag <value>" default="..."
+# /// script
+# requires-python = ">=3.11"
+# dependencies = []
+# ///
+```
+
+- `#MISE` / `#USAGE` headers work as in bash, and flags arrive the same way, as `usage_*` environment variables.
+- `lib/cicdfn.py` is the Python port of `lib/common.sh` (same logs, colors, annotations, exit codes, `run()` with dry-run, `require_tool()`). Tasks import it from `lib/`, relative to their own path.
+- `--offline --no-python-downloads` keep the golden rule: uv installs nothing, uses the `python` found in `PATH`, and refuses one older than `requires-python`. So Python tasks use the **standard library only**.
+- Limit: if `uv` itself is missing, the shebang fails with code `127` (`env: uv: No such file or directory`), not with the usual code `3`.
+
+### TypeScript tasks
+
+A task can also be TypeScript, run by [Deno](https://deno.com). Node can't run TypeScript from a file without the `.ts` extension, but `deno run --ext=ts` can:
+
+```ts
+#!/usr/bin/env -S deno run --ext=ts --quiet --no-config --no-lock --no-remote --no-npm --no-prompt --allow-run=git --allow-env --allow-read --allow-write
+//MISE description="..."
+//MISE dir="{{cwd}}"
+//USAGE flag "--my-flag <value>" default="..."
+import * as cicdfn from "../../../lib/cicdfn.ts";
+```
+
+- `#` is not a TypeScript comment, so the headers are written `//MISE` / `//USAGE` (mise reads both styles). Flags arrive as `usage_*` environment variables (`Deno.env.get("usage_my_flag")`).
+- `lib/cicdfn.ts` is the TypeScript port of `lib/cicdfn.py`: logs, colors, annotations, exit codes, `requireTool()`, `git()`.
+- `--no-remote --no-npm` keep the golden rule: nothing is downloaded, so only Deno's built-in APIs and local imports are allowed. `--no-config --no-lock` stop the task from reading the consumer project's `deno.json` or lockfile. The `--allow-*` flags limit what the task may do. Give it only what it needs.
+- Limit: as with uv, if `deno` is missing, the shebang fails with code `127`.
+
 ## Layout
 
 ```
 lib/common.sh               shared helpers (cicdfn_log_*, cicdfn_run, cicdfn_require_tool, cicdfn_ca_files)
 lib/<stack>.sh              helpers of one stack (jvm.sh: truststore, node.sh: CA bundle)
+lib/cicdfn.py               Python port of common.sh, for the Python tasks
+lib/cicdfn.ts               TypeScript port, for the Deno tasks
 stacks/<stack>/<ns>/<task>  executable task files -> <ns>:<task>
+stacks/<stack>/<stack>-tools  prints the stack's mise tools (same script in every stack)
 images/Dockerfile           single Dockerfile for stack and golden images
 images/<stack>/             everything about one domain's image:
   mise.toml                   tools installed in the image (mise [tools])
@@ -168,16 +298,16 @@ examples/consumer/          sample consumer project
 ## Development
 
 ```sh
-mise install      # shellcheck, shfmt, bats
+mise install      # shellcheck, shfmt, bats, uv, python, ruff, deno
 mise run lint
 mise run test
 mise run image:build jvm        # -> ci-cd-functions/jvm:dev
 mise run image:verify golden    # build + check -> ci-cd-functions/golden:dev
 ```
 
-Adding a task: create an executable file in `stacks/<stack>/<ns>/` with `#MISE` / `#USAGE` headers, source `lib/common.sh`, call `cicdfn_require_tool <tool> <min>`, then add bats tests. Remember the executable bit in git (`git add --chmod=+x`).
+Adding a task: create an executable file in `stacks/<stack>/<ns>/` with `#MISE` / `#USAGE` headers, source `lib/common.sh`, call `cicdfn_require_tool <tool> <min>`, then add bats tests. For a Python task, use the uv shebang above, `import cicdfn` and `cicdfn.require_tool(...)`; `mise run lint` checks it with ruff. For a TypeScript task, use the deno shebang above and `import * as cicdfn from "../../../lib/cicdfn.ts"`; `mise run lint` runs `deno lint`, `deno fmt --check` and `deno check` on it. Remember the executable bit in git (`git add --chmod=+x`).
 
-Adding a stack: create `stacks/<stack>/` and `images/<stack>/mise.toml` with its tools (required, a test checks it), plus one `images/<stack>/<element>.smoke.sh` per tool or task family. `image:verify` runs each smoke test in its own empty folder. The golden image picks it up automatically.
+Adding a stack: create `stacks/<stack>/`, `images/<stack>/mise.toml` with its tools, and `stacks/<stack>/<stack>-tools` (a copy of an existing one, executable). Tests check that both exist. Add one `images/<stack>/<element>.smoke.sh` per tool or task family. `image:verify` runs each smoke test in its own empty folder. The golden image picks it up automatically.
 
 ## POC status
 

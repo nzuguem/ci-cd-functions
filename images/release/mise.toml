@@ -1,0 +1,6 @@
+[tools]
+# uv runs the Python tasks; it uses this python (uv never downloads one)
+uv = "0.13"
+python = "3.14"
+# deno runs the TypeScript tasks
+deno = "2"

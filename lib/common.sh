@@ -214,3 +214,17 @@ cicdfn_temp_dir() {
   # shellcheck disable=SC2064 # expand the path now, on purpose
   trap "rm -rf '$CICDFN_TEMP_DIR'" EXIT
 }
+
+# --- Stack tools -------------------------------------------------------------
+# cicdfn_print_stack_tools <stack>
+# Prints, in mise.toml format, the tools the stack needs: a header comment,
+# then images/<stack>/mise.toml (the versions installed and tested in the
+# stack's image). Fails (code 1) if that file is missing.
+cicdfn_print_stack_tools() {
+  local stack="$1" root file
+  root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+  file="$root/images/$stack/mise.toml"
+  [[ -f "$file" ]] || cicdfn_die 1 "tools file of the $stack stack not found: $file"
+  printf '# mise tools of the ci-cd-functions %s stack (versions of its image)\n' "$stack"
+  cat "$file"
+}

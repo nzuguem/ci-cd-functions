@@ -1,0 +1,156 @@
+#!/usr/bin/env -S uv run --script --quiet --offline --no-python-downloads
+# MISE description="Compute the next semantic version from the last tag and the Conventional Commits since"
+# MISE dir="{{cwd}}"
+# USAGE flag "--tag-prefix <prefix>" help="Prefix of the version tags (empty for none)" default="v"
+# USAGE flag "--initial <version>" help="Version printed when no version tag exists yet" default="0.1.0"
+# /// script
+# requires-python = ">=3.11"
+# dependencies = []
+# ///
+"""git:next-version: prints the next semantic version on stdout.
+
+Last version: the highest <prefix>X.Y.Z tag merged into HEAD.
+Bump, from the Conventional Commits made since that tag:
+  type!: ... or a BREAKING CHANGE: footer -> major
+  feat: ...                                -> minor
+  fix: ... / perf: ...                     -> patch
+  anything else                            -> none (last version printed again)
+With GITHUB_OUTPUT set, version=, previous= and bump= are written to it.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "lib"))
+import cicdfn
+
+GIT_MIN_VERSION = "2.30"
+SEMVER = re.compile(r"(\d+)\.(\d+)\.(\d+)")
+HEADER = re.compile(r"^(?P<type>[A-Za-z]+)(?:\([^)]*\))?(?P<breaking>!)?:\s")
+BREAKING_FOOTER = re.compile(r"^BREAKING[ -]CHANGE:\s", re.MULTILINE)
+BUMPS = ("none", "patch", "minor", "major")
+
+
+def git(*args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(["git", *args], capture_output=True, text=True, check=False)
+
+
+def last_version(prefix: str) -> tuple[str, tuple[int, int, int]] | None:
+    """(tag, (major, minor, patch)) of the highest version tag merged into HEAD."""
+    out = git("tag", "--merged", "HEAD")
+    if out.returncode != 0:
+        cicdfn.die(1, f"git tag failed: {out.stderr.strip()}")
+    best = None
+    for tag in out.stdout.split():
+        if not tag.startswith(prefix):
+            continue
+        match = SEMVER.fullmatch(tag[len(prefix) :])
+        if match:
+            version = tuple(int(n) for n in match.groups())
+            if best is None or version > best[1]:
+                best = (tag, version)
+    return best  # type: ignore[return-value]
+
+
+def bump_of(subject: str, body: str) -> tuple[str, bool]:
+    """Bump of one commit, and whether only its BREAKING CHANGE footer makes it major."""
+    match = HEADER.match(subject)
+    if not match:
+        return "none", False
+    if match["breaking"]:
+        return "major", False
+    if BREAKING_FOOTER.search(body):
+        return "major", True
+    kind = match["type"].lower()
+    if kind == "feat":
+        return "minor", False
+    if kind in ("fix", "perf"):
+        return "patch", False
+    return "none", False
+
+
+def bump_since(tag: str) -> tuple[str, list[tuple[str, str, str, bool]]]:
+    """Highest bump of the commits made since the tag, and every commit as
+    (short sha, subject, bump, by footer), newest first."""
+    out = git("log", f"{tag}..HEAD", "--format=%h%x1f%s%x1f%b%x1e")
+    if out.returncode != 0:
+        cicdfn.die(1, f"git log failed: {out.stderr.strip()}")
+    bump = "none"
+    commits = []
+    for raw in out.stdout.split("\x1e"):
+        raw = raw.strip("\n")
+        if not raw:
+            continue
+        sha, subject, body = (raw.split("\x1f", 2) + ["", ""])[:3]
+        candidate, by_footer = bump_of(subject, body)
+        commits.append((sha, subject, candidate, by_footer))
+        if BUMPS.index(candidate) > BUMPS.index(bump):
+            bump = candidate
+    return bump, commits
+
+
+def apply(version: tuple[int, int, int], bump: str) -> str:
+    major, minor, patch = version
+    if bump == "major":
+        major, minor, patch = major + 1, 0, 0
+    elif bump == "minor":
+        minor, patch = minor + 1, 0
+    elif bump == "patch":
+        patch += 1
+    return f"{major}.{minor}.{patch}"
+
+
+def github_output(**values: str) -> None:
+    path = os.environ.get("GITHUB_OUTPUT")
+    if path:
+        with open(path, "a", encoding="utf-8") as out:
+            out.writelines(f"{key}={value}\n" for key, value in values.items())
+
+
+def main() -> None:
+    prefix = os.environ.get("usage_tag_prefix", "v")
+    initial = os.environ.get("usage_initial", "0.1.0")
+    if not SEMVER.fullmatch(initial):
+        cicdfn.die(cicdfn.EXIT_USAGE, f"invalid --initial version: {initial} (expected X.Y.Z)")
+
+    cicdfn.require_tool("git", GIT_MIN_VERSION)
+    if git("rev-parse", "--is-inside-work-tree").returncode != 0:
+        cicdfn.die(cicdfn.EXIT_USAGE, f"not a git repository: {os.getcwd()}")
+    if git("rev-parse", "--verify", "--quiet", "HEAD").returncode != 0:
+        cicdfn.die(cicdfn.EXIT_USAGE, "the repository has no commit yet")
+    if git("rev-parse", "--is-shallow-repository").stdout.strip() == "true":
+        cicdfn.log_warn("shallow clone: tags and commits may be missing (actions/checkout: fetch-depth: 0)")
+
+    last = last_version(prefix)
+    if last is None:
+        cicdfn.log_info(f"no {prefix}X.Y.Z tag found: initial version {initial}")
+        print(initial)
+        github_output(version=initial, previous="", bump="initial")
+        return
+
+    tag, version = last
+    bump, commits = bump_since(tag)
+    count = len(commits)
+    previous = apply(version, "none")
+    next_version = apply(version, bump)
+    if bump == "none":
+        cicdfn.log_info(f"{count} commit(s) since {tag}, none needing a release: version stays {previous}")
+    else:
+        cicdfn.log_info(f"{count} commit(s) since {tag}: {bump} bump")
+    # Why: each commit with the bump it causes ("-" for none)
+    for sha, subject, commit_bump, by_footer in commits:
+        label = "-" if commit_bump == "none" else commit_bump
+        footer = " (BREAKING CHANGE footer)" if by_footer else ""
+        cicdfn.log_info(f"  {label:<5}  {sha} {subject}{footer}")
+    print(next_version)
+    github_output(version=next_version, previous=previous, bump=bump)
+    cicdfn.log_success(f"git:next-version {previous} -> {next_version}")
+
+
+if __name__ == "__main__":
+    main()

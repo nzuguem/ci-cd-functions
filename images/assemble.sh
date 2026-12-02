@@ -5,6 +5,8 @@
 # Lays out, under <output dir>, the files of an image for the given stacks:
 #   opt/ci-cd-functions/lib/            shared library
 #   opt/ci-cd-functions/stacks/<stack>/ tasks of each selected stack
+#   opt/ci-cd-functions/images/<stack>/mise.toml  tools of each stack, read by
+#                                       its <stack>-tools task
 #   opt/ci-cd-functions/image-stacks    selected stacks, one per line
 #   etc/mise/conf.d/<stack>.toml        tools of each stack (images/<stack>/mise.toml)
 #   etc/mise/config.toml                settings + task includes (generated)
@@ -47,6 +49,8 @@ for stack in "$@"; do
   [[ -f "$src/images/$stack/mise.toml" ]] || die "missing images/$stack/mise.toml (tools of the $stack stack)"
   cp -R "$src/stacks/$stack" "$out$prefix/stacks/$stack"
   cp "$src/images/$stack/mise.toml" "$out/etc/mise/conf.d/$stack.toml"
+  mkdir -p "$out$prefix/images/$stack"
+  cp "$src/images/$stack/mise.toml" "$out$prefix/images/$stack/mise.toml"
   printf '%s\n' "$stack" >>"$out$prefix/image-stacks"
   includes="$includes${includes:+, }\"$prefix/stacks/$stack\""
 done

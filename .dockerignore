@@ -2,3 +2,4 @@
 !lib/
 !stacks/
 !images/
+**/__pycache__

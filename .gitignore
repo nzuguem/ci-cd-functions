@@ -23,3 +23,6 @@ target/
 *.log
 *.tmp
 *.swp
+
+# Python bytecode (lib/cicdfn.py imported by the Python tasks)
+__pycache__/

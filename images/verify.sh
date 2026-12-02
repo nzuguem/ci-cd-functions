@@ -2,7 +2,8 @@
 # =============================================================================
 # Checks, INSIDE an image, that it contains exactly its stacks:
 #   1. every task of every stack is visible, and no other task is;
-#   2. every tool declared for the stacks is installed;
+#   2. every tool declared for the stacks is installed, and each
+#      <stack>-tools task prints them;
 #   3. every smoke test of every stack (images/<stack>/<element>.smoke.sh)
 #      passes, each one in its own empty temporary folder.
 #
@@ -31,6 +32,11 @@ cd "$(mktemp -d)"
 # --- 1. Tasks ----------------------------------------------------------------
 expected=""
 for stack in $stacks; do
+  for task in "$prefix/stacks/$stack"/*; do
+    if [[ -f "$task" ]]; then # stack root: no namespace (e.g. jvm-tools)
+      expected="$expected$(basename "$task")"$'\n'
+    fi
+  done
   for task in "$prefix/stacks/$stack"/*/*; do
     ns="$(basename "$(dirname "$task")")"
     expected="$expected$ns:$(basename "$task")"$'\n'
@@ -46,6 +52,12 @@ ok "tasks: $(echo "$visible" | tr '\n' ' ')"
 missing="$(mise ls --missing --no-header 2>/dev/null || true)"
 [[ -z "$missing" ]] || fail "tools not installed: $missing"
 ok "tools: $(mise ls --installed --no-header | awk '{ printf "%s@%s ", $1, $2 }')"
+for stack in $stacks; do
+  printed="$(mise run "$stack-tools" 2>/dev/null | tail -n +2)"
+  [[ "$printed" == "$(cat "/etc/mise/conf.d/$stack.toml")" ]] ||
+    fail "$stack-tools does not print the tools of the $stack image"
+done
+ok "tools tasks: $(for stack in $stacks; do printf '%s-tools ' "$stack"; done)"
 
 # --- 3. Smoke tests ----------------------------------------------------------
 for stack in $stacks; do

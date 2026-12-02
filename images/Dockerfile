@@ -32,10 +32,13 @@ RUN apt-get update \
 
 COPY --from=mise /usr/local/bin/mise /usr/local/bin/mise
 
-# Tools live in a fixed, world-readable location; the cache goes to /tmp so the
-# image also works when the CI runs it with a non-root user.
+# Tools live in a fixed, world-readable location; the caches (mise, uv for the
+# Python tasks, deno for the TypeScript tasks) go to /tmp so the image also
+# works when the CI runs it with a non-root user.
 ENV MISE_DATA_DIR=/opt/mise/data \
     MISE_CACHE_DIR=/tmp/mise-cache \
+    UV_CACHE_DIR=/tmp/uv-cache \
+    DENO_DIR=/tmp/deno-cache \
     PATH=/opt/mise/data/shims:$PATH
 
 COPY --from=assemble /out/ /

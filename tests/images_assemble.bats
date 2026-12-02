@@ -23,6 +23,8 @@ setup() {
   [ -d "$OUT/opt/ci-cd-functions/stacks/alpha" ]
   [ ! -e "$OUT/opt/ci-cd-functions/stacks/beta" ]
   [ "$(ls "$OUT/etc/mise/conf.d")" = "alpha.toml" ]
+  # Read by the alpha-tools task, at the same relative path as in the repo
+  cmp "$SRC/images/alpha/mise.toml" "$OUT/opt/ci-cd-functions/images/alpha/mise.toml"
   grep -qx 'includes = \["/opt/ci-cd-functions/stacks/alpha"\]' "$OUT/etc/mise/config.toml"
   grep -qx 'auto_install = false' "$OUT/etc/mise/config.toml"
   grep -qx 'task.run_auto_install = false' "$OUT/etc/mise/config.toml"
