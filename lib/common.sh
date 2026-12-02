@@ -178,3 +178,39 @@ cicdfn_require_tool() {
       ;;
   esac
 }
+
+# --- CA certificates ---------------------------------------------------------
+# cicdfn_ca_files <path...>
+# Lists the CA certificate files given as files or folders (in a folder:
+# *.crt, *.pem, *.cer). Fails (code 2) on a missing path, an empty folder or
+# an empty list. Sets the array CICDFN_CA_FILES.
+cicdfn_ca_files() {
+  local path file found
+  CICDFN_CA_FILES=()
+  for path in "$@"; do
+    if [[ -d "$path" ]]; then
+      found=0
+      for file in "$path"/*.crt "$path"/*.pem "$path"/*.cer; do
+        [[ -f "$file" ]] || continue
+        CICDFN_CA_FILES+=("$file")
+        found=1
+      done
+      [[ $found -eq 1 ]] ||
+        cicdfn_die "$CICDFN_EXIT_USAGE" "no CA certificate (*.crt, *.pem, *.cer) in folder: $path"
+    elif [[ -f "$path" ]]; then
+      CICDFN_CA_FILES+=("$path")
+    else
+      cicdfn_die "$CICDFN_EXIT_USAGE" "CA certificate not found: $path"
+    fi
+  done
+  [[ ${#CICDFN_CA_FILES[@]} -gt 0 ]] || cicdfn_die "$CICDFN_EXIT_USAGE" "no CA certificate given"
+}
+
+# cicdfn_temp_dir <name>: creates a temporary folder (in RUNNER_TEMP or
+# TMPDIR), removed when the task exits. Sets CICDFN_TEMP_DIR.
+cicdfn_temp_dir() {
+  local tmp_root="${RUNNER_TEMP:-${TMPDIR:-/tmp}}"
+  CICDFN_TEMP_DIR="$(mktemp -d "${tmp_root%/}/cicdfn-$1.XXXXXX")"
+  # shellcheck disable=SC2064 # expand the path now, on purpose
+  trap "rm -rf '$CICDFN_TEMP_DIR'" EXIT
+}

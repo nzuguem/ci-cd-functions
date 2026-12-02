@@ -4,15 +4,16 @@ Ready-to-use [mise](https://mise.jdx.dev) tasks, grouped into **stacks**, that b
 
 Tasks **check** that the tools they need are present (and recent enough), but **never install** them. Each stack also has a Docker image holding its tools and tasks, and a **golden** image holds every stack.
 
-> Status: POC. A single stack (`jvm`) with a single task (`maven:build`).
+> Status: POC. Two stacks (`jvm`, `node`), one task each (`maven:build`, `npm:build`).
 
 ## Stacks
 
 | Stack | Tasks | Checked tools | Image tools |
 |---|---|---|---|
 | `jvm` | `maven:build` | java >= 17, mvn >= 3.9.0 (`./mvnw` as a fallback) | temurin 25, maven 3.10 |
+| `node` | `npm:build` | node >= 22, npm >= 10 | node 24 (with its npm) |
 
-A stack is the unit you include; a task's prefix is the tool it drives (`maven:`).
+A stack is the unit you include; a task's prefix is the tool it drives (`maven:`, `npm:`).
 
 ## Usage in a project
 
@@ -27,6 +28,7 @@ experimental = true            # git includes are experimental
 includes = [
   "mise-tasks",                # includes replaces the default folders
   "git::https://github.com/nzuguem/ci-cd-functions.git//stacks/jvm?ref=main",
+  "git::https://github.com/nzuguem/ci-cd-functions.git//stacks/node?ref=main",
 ]
 ```
 
@@ -34,6 +36,8 @@ includes = [
 mise run maven:build                                  # mvn -B package
 mise run maven:build --goals "clean verify" -P ci
 mise run maven:build --skip-tests --dry-run
+mise run npm:build                                    # npm install (npm ci in CI) + npm run build
+mise run npm:build --script test --dir frontend
 ```
 
 Always pin a **tag or SHA**, never a branch. A full example is in [`examples/consumer`](examples/consumer).
@@ -77,6 +81,29 @@ Limits:
 - JVMs **forked** by Maven (surefire/failsafe tests) don't inherit `MAVEN_OPTS`. If your tests make HTTPS calls, pass the trustStore to them through `argLine`.
 - `./mvnw` downloads Maven with `curl`/`wget` when they are available, and those use the system CAs, not this truststore.
 
+### `npm:build`
+
+| Flag | Default | Effect |
+|---|---|---|
+| `-C, --dir <dir>` | `.` | Folder holding the `package.json` |
+| `-s, --script <name>` | `build` | Script run with `npm run` |
+| `--install <mode>` | `auto` | `auto`, `ci`, `install` or `skip` |
+| `--install-args-append <opts>` | | Appended to `npm ci` / `npm install` (e.g. `--legacy-peer-deps`) |
+| `--script-args <args>` | | Passed to the script after `--` (`npm run build -- <args>`) |
+| `--ca-certs <paths>` | `$CICDFN_CA_CERTS` | CA certificate files or folders to trust (see below) |
+| `--dry-run` | | Print the commands only |
+
+With `--install auto`, the task runs `npm ci` in CI (`CI=true`, set by GitHub Actions and GitLab CI) and `npm install` otherwise. `npm ci` needs a committed lockfile (`package-lock.json` or `npm-shrinkwrap.json`): without one, the task fails with code 2 before running anything. Locally the lockfile is optional, and `npm install` creates or updates it. Both run with `--no-audit --no-fund`.
+
+```sh
+mise run npm:build --install-args-append='--legacy-peer-deps --prefer-offline'
+mise run npm:build --script-args='--mode production'     # npm run build -- --mode production
+```
+
+As with Maven, values starting with `-` must be given with `=`. They are split on spaces (no quoting inside a value), and, unlike the Maven `-append` flags, they are **printed** with the command: give secrets (registry tokens...) through `.npmrc` or `NPM_CONFIG_*` variables, never through these flags. `--install-args-append` is ignored with `--install skip`.
+
+`--ca-certs` / `CICDFN_CA_CERTS` take the same files and folders as for Maven (PEM, bundles included, or DER). They are gathered in a temporary PEM bundle (in `RUNNER_TEMP` or `TMPDIR`, deleted when the task ends) passed to node, and so to npm, through `NODE_EXTRA_CA_CERTS`. A `NODE_EXTRA_CA_CERTS` already set by the caller is kept in the bundle.
+
 ## Images
 
 | Image | Content |
@@ -84,7 +111,7 @@ Limits:
 | `ghcr.io/nzuguem/ci-cd-functions/<stack>` | mise + tools + tasks of one stack (e.g. `jvm`) |
 | `ghcr.io/nzuguem/ci-cd-functions/golden` | mise + tools + tasks of **every** stack |
 
-All images are built from the same [`images/Dockerfile`](images/Dockerfile); the `STACKS` build arg picks the stacks (`jvm`, `"jvm node"`, or `all` for golden). Only the selected stacks are copied in. Tools are installed by mise **at build time** (versions in `images/<stack>/mise.toml`), and installing at run time is disabled.
+All images are built from the same [`images/Dockerfile`](images/Dockerfile); the `STACKS` build arg picks the stacks (`jvm`, `node`, `"jvm node"`, or `all` for golden). Only the selected stacks are copied in. Tools are installed by mise **at build time** (versions in `images/<stack>/mise.toml`), and installing at run time is disabled.
 
 The [`images` workflow](.github/workflows/images.yml) builds every image on each push to `main`: one per stack folder, plus golden. It checks each image with `images/verify.sh`, then pushes it for `linux/amd64` and `linux/arm64`. It can also be started by hand. Tag: `latest` only, for now.
 
@@ -125,7 +152,8 @@ The images work with a non-root user (the mise cache goes to `/tmp`). They also 
 ## Layout
 
 ```
-lib/common.sh               shared helpers (cicdfn_log_*, cicdfn_run, cicdfn_require_tool)
+lib/common.sh               shared helpers (cicdfn_log_*, cicdfn_run, cicdfn_require_tool, cicdfn_ca_files)
+lib/<stack>.sh              helpers of one stack (jvm.sh: truststore, node.sh: CA bundle)
 stacks/<stack>/<ns>/<task>  executable task files -> <ns>:<task>
 images/Dockerfile           single Dockerfile for stack and golden images
 images/<stack>/             everything about one domain's image:

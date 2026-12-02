@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+#MISE description="Install the dependencies (npm ci in CI, npm install locally) and run an npm script"
+#MISE dir="{{cwd}}"
+#USAGE flag "-C --dir <dir>" help="Folder holding the package.json" default="."
+#USAGE flag "-s --script <script>" help="npm script to run" default="build"
+#USAGE flag "--install <mode>" help="auto: npm ci in CI (CI=true), npm install otherwise" default="auto" {
+#USAGE   choices "auto" "ci" "install" "skip"
+#USAGE }
+#USAGE flag "--install-args-append <args>" help="Space-separated options appended to npm ci / npm install, use = (e.g. --install-args-append=--legacy-peer-deps)"
+#USAGE flag "--script-args <args>" help="Space-separated arguments passed to the script after --, use = (e.g. --script-args='--mode production')"
+#USAGE flag "--ca-certs <paths>" help="CA certificate files or folders (PEM/DER), space-separated, trusted through NODE_EXTRA_CA_CERTS (default: CICDFN_CA_CERTS)"
+#USAGE flag "--dry-run" help="Print the commands without running them"
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+# shellcheck source=../../../lib/common.sh
+source "$root/lib/common.sh"
+# shellcheck source=../../../lib/node.sh
+source "$root/lib/node.sh"
+
+readonly NODE_MIN_VERSION="22"
+readonly NPM_MIN_VERSION="10"
+
+dir="${usage_dir:-.}"
+script="${usage_script:-build}"
+install="${usage_install:-auto}"
+
+[[ -d "$dir" ]] || cicdfn_die "$CICDFN_EXIT_USAGE" "folder not found: $dir"
+[[ -f "$dir/package.json" ]] || cicdfn_die "$CICDFN_EXIT_USAGE" "package.json not found in: $dir"
+cd "$dir"
+
+case "$install" in
+  auto)
+    if cicdfn_is_true "${CI:-}"; then
+      install=ci
+      cicdfn_log_info "CI detected: installing with npm ci"
+    else
+      install=install
+      cicdfn_log_info "not in CI: installing with npm install"
+    fi
+    ;;
+  ci | install | skip) ;;
+  *) cicdfn_die "$CICDFN_EXIT_USAGE" "invalid --install mode: $install (auto, ci, install or skip)" ;;
+esac
+
+# npm ci only works from a lockfile: fail early with a clear message
+if [[ "$install" == "ci" && ! -f package-lock.json && ! -f npm-shrinkwrap.json ]]; then
+  cicdfn_die "$CICDFN_EXIT_USAGE" "npm ci needs a lockfile, but there is no package-lock.json or npm-shrinkwrap.json in $PWD. Commit it, or use --install install."
+fi
+
+cicdfn_require_tool node "$NODE_MIN_VERSION"
+cicdfn_require_tool npm "$NPM_MIN_VERSION"
+
+# User-provided CAs: gathered in a temporary PEM bundle that node (and so
+# npm) loads on top of its own CAs.
+ca_certs="${usage_ca_certs:-${CICDFN_CA_CERTS:-}}"
+if [[ -n "$ca_certs" ]]; then
+  # Space-separated list of files or folders, on purpose
+  # shellcheck disable=SC2086
+  cicdfn_node_ca_bundle $ca_certs
+  export NODE_EXTRA_CA_CERTS="$CICDFN_NODE_CA_BUNDLE"
+  cicdfn_log_info "added $CICDFN_NODE_CA_COUNT CA certificate(s) to NODE_EXTRA_CA_CERTS"
+fi
+
+# Extra options are space-separated on purpose (like maven:build --goals).
+# They are printed with the command: secrets belong in .npmrc / NPM_CONFIG_*.
+install_args=(--no-audit --no-fund)
+# shellcheck disable=SC2206
+install_args+=(${usage_install_args_append:-})
+run_args=("$script")
+if [[ -n "${usage_script_args:-}" ]]; then
+  # shellcheck disable=SC2206
+  run_args+=(-- $usage_script_args)
+fi
+
+if [[ "$install" != "skip" ]]; then
+  cicdfn_run npm "$install" "${install_args[@]}"
+elif [[ -n "${usage_install_args_append:-}" ]]; then
+  cicdfn_log_warn "--install skip: --install-args-append is ignored"
+fi
+cicdfn_log_info "running npm script '$script'"
+cicdfn_run npm run "${run_args[@]}"
+cicdfn_log_success "npm:build finished"

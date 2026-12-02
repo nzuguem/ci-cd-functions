@@ -9,7 +9,7 @@ bats = "1"
 [task_config]
 # Dogfooding: the stack tasks are usable in this repo too.
 # Note: includes replaces the default task folders (mise-tasks, ...).
-includes = ["stacks/jvm"]
+includes = ["stacks/jvm", "stacks/node"]
 
 [tasks.lint]
 description = "Static analysis (shellcheck) and formatting check (shfmt)"

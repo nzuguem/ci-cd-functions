@@ -26,27 +26,10 @@ cicdfn_jvm_home() {
 #   CICDFN_JVM_TRUSTSTORE  path of the temporary truststore (PKCS12)
 #   CICDFN_JVM_CA_COUNT    number of certificates imported
 cicdfn_jvm_truststore() {
-  local java_home keytool cacerts tmp_root work path file name parts n i cert
-  local files=()
+  local java_home keytool cacerts work file name parts n i cert
 
   # 1. The files to import (checked before touching anything)
-  for path in "$@"; do
-    if [[ -d "$path" ]]; then
-      local found=0
-      for file in "$path"/*.crt "$path"/*.pem "$path"/*.cer; do
-        [[ -f "$file" ]] || continue
-        files+=("$file")
-        found=1
-      done
-      [[ $found -eq 1 ]] ||
-        cicdfn_die "$CICDFN_EXIT_USAGE" "no CA certificate (*.crt, *.pem, *.cer) in folder: $path"
-    elif [[ -f "$path" ]]; then
-      files+=("$path")
-    else
-      cicdfn_die "$CICDFN_EXIT_USAGE" "CA certificate not found: $path"
-    fi
-  done
-  [[ ${#files[@]} -gt 0 ]] || cicdfn_die "$CICDFN_EXIT_USAGE" "no CA certificate given"
+  cicdfn_ca_files "$@"
 
   # 2. The JDK in use, its keytool and its cacerts
   java_home="$(cicdfn_jvm_home)"
@@ -58,17 +41,15 @@ cicdfn_jvm_truststore() {
   [[ -f "$cacerts" ]] || cicdfn_die "$CICDFN_EXIT_MISSING_TOOL" "JDK truststore not found: $cacerts"
 
   # 3. Temporary copy, removed when the task exits
-  tmp_root="${RUNNER_TEMP:-${TMPDIR:-/tmp}}"
-  work="$(mktemp -d "${tmp_root%/}/cicdfn-truststore.XXXXXX")"
-  # shellcheck disable=SC2064 # expand $work now, on purpose
-  trap "rm -rf '$work'" EXIT
+  cicdfn_temp_dir truststore
+  work="$CICDFN_TEMP_DIR"
   CICDFN_JVM_TRUSTSTORE="$work/cacerts"
   cp "$cacerts" "$CICDFN_JVM_TRUSTSTORE"
   mkdir "$work/certs"
 
   # 4. Import every certificate
   CICDFN_JVM_CA_COUNT=0
-  for file in "${files[@]}"; do
+  for file in "${CICDFN_CA_FILES[@]}"; do
     name="$(basename "$file")"
     name="${name%.*}"
     parts="$(awk -v dir="$work/certs" -v base="$name" '
