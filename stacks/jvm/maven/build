@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#MISE description="Build a Maven project (uses ./mvnw when present)"
+#MISE description="Build a Maven project (installed mvn, ./mvnw as a fallback)"
 #MISE dir="{{cwd}}"
 #USAGE flag "-f --file <pom>" help="Path to the pom.xml" default="pom.xml"
 #USAGE flag "-g --goals <goals>" help="Maven goals/phases to run" default="package"
@@ -27,12 +27,18 @@ goals="${usage_goals:-package}"
 
 cicdfn_require_tool java "$JAVA_MIN_VERSION"
 
-# The project's Maven wrapper wins: it pins its own Maven version.
-if [[ -x ./mvnw ]]; then
+# The installed mvn wins: no download needed (e.g. in the images, or behind a
+# proxy the wrapper can't use). ./mvnw is only a fallback.
+if cicdfn_tool_ok mvn "$MAVEN_MIN_VERSION"; then
+  mvn=mvn
+  if [[ -x ./mvnw ]]; then
+    cicdfn_log_info "using mvn ${CICDFN_TOOL_FOUND:-(unknown version)} from PATH (./mvnw ignored)"
+  fi
+elif [[ -x ./mvnw ]]; then
   mvn=./mvnw
+  cicdfn_log_info "mvn not available (or too old): using ./mvnw"
 else
   cicdfn_require_tool mvn "$MAVEN_MIN_VERSION"
-  mvn=mvn
 fi
 
 args=(--batch-mode --no-transfer-progress --file "$pom")

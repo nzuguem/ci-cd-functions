@@ -127,21 +127,49 @@ cicdfn_version_ge() {
   ((a3 >= b3))
 }
 
+# cicdfn_tool_ok <tool> <min version>
+# Silent check: returns 0 if the tool is usable, 1 otherwise. Sets
+#   CICDFN_TOOL_STATUS  ok | unknown_version | missing | too_old
+#   CICDFN_TOOL_FOUND   version found (empty if missing or unreadable)
+# A tool whose version can't be read counts as usable (unknown_version).
+cicdfn_tool_ok() {
+  local tool="$1" min="$2"
+  CICDFN_TOOL_FOUND=""
+  if ! command -v "$tool" >/dev/null 2>&1; then
+    CICDFN_TOOL_STATUS="missing"
+    return 1
+  fi
+  CICDFN_TOOL_FOUND="$(cicdfn_tool_version "$tool")"
+  if [[ -z "$CICDFN_TOOL_FOUND" ]]; then
+    CICDFN_TOOL_STATUS="unknown_version"
+    return 0
+  fi
+  if cicdfn_version_ge "$CICDFN_TOOL_FOUND" "$min"; then
+    CICDFN_TOOL_STATUS="ok"
+    return 0
+  fi
+  CICDFN_TOOL_STATUS="too_old"
+  return 1
+}
+
 # cicdfn_require_tool <tool> <min version>
 # Fails (code 3) if the tool is missing or older than the minimum.
 cicdfn_require_tool() {
-  local tool="$1" min="$2" found
-  if ! command -v "$tool" >/dev/null 2>&1; then
-    cicdfn_die "$CICDFN_EXIT_MISSING_TOOL" \
-      "$tool >= $min is required but was not found in PATH. ci-cd-functions never installs tools: install it (e.g. 'mise use $tool')."
-  fi
-  found="$(cicdfn_tool_version "$tool")"
-  if [[ -z "$found" ]]; then
-    cicdfn_log_warn "unable to read the $tool version (expected >= $min)"
+  local tool="$1" min="$2"
+  if cicdfn_tool_ok "$tool" "$min"; then
+    if [[ "$CICDFN_TOOL_STATUS" == "unknown_version" ]]; then
+      cicdfn_log_warn "unable to read the $tool version (expected >= $min)"
+    fi
     return 0
   fi
-  if ! cicdfn_version_ge "$found" "$min"; then
-    cicdfn_die "$CICDFN_EXIT_MISSING_TOOL" \
-      "$tool $found found, but the minimum supported version is $min."
-  fi
+  case "$CICDFN_TOOL_STATUS" in
+    missing)
+      cicdfn_die "$CICDFN_EXIT_MISSING_TOOL" \
+        "$tool >= $min is required but was not found in PATH. ci-cd-functions never installs tools: install it (e.g. 'mise use $tool')."
+      ;;
+    too_old)
+      cicdfn_die "$CICDFN_EXIT_MISSING_TOOL" \
+        "$tool $CICDFN_TOOL_FOUND found, but the minimum supported version is $min."
+      ;;
+  esac
 }

@@ -23,12 +23,40 @@ setup() {
   [ "$(calls)" = "mvn --batch-mode --no-transfer-progress --file pom.xml --activate-profiles ci,fast -DskipTests clean verify" ]
 }
 
-@test "prefers ./mvnw and does not require mvn" {
+@test "prefers the installed mvn over ./mvnw" {
+  stub_java 21
+  stub_mvn 3.9.6
+  stub_tool mvnw "Apache Maven 3.9.6" "$BATS_TEST_TMPDIR/mvnw"
+  run "$STACK/maven/build"
+  [ "$status" -eq 0 ]
+  [ "$(calls)" = "mvn --batch-mode --no-transfer-progress --file pom.xml package" ]
+  [[ "$output" == *"using mvn 3.9.6 from PATH (./mvnw ignored)"* ]]
+}
+
+@test "falls back to ./mvnw when mvn is missing" {
   stub_java 21
   stub_tool mvnw "Apache Maven 3.9.6" "$BATS_TEST_TMPDIR/mvnw"
   run "$STACK/maven/build"
   [ "$status" -eq 0 ]
   [ "$(calls)" = "mvnw --batch-mode --no-transfer-progress --file pom.xml package" ]
+  [[ "$output" == *"mvn not available (or too old): using ./mvnw"* ]]
+}
+
+@test "falls back to ./mvnw when mvn is too old" {
+  stub_java 21
+  stub_mvn 3.8.8
+  stub_tool mvnw "Apache Maven 3.9.6" "$BATS_TEST_TMPDIR/mvnw"
+  run "$STACK/maven/build"
+  [ "$status" -eq 0 ]
+  [ "$(calls)" = "mvnw --batch-mode --no-transfer-progress --file pom.xml package" ]
+}
+
+@test "no ./mvnw log line when the project has no wrapper" {
+  stub_java 21
+  stub_mvn 3.9.6
+  run "$STACK/maven/build"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"mvnw"* ]]
 }
 
 @test "fails with code 3 when java is missing" {

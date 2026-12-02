@@ -28,3 +28,26 @@ setup() {
   run cicdfn_is_true ""
   [ "$status" -eq 1 ]
 }
+
+@test "cicdfn_tool_ok checks silently" {
+  bin="$BATS_TEST_TMPDIR/bin"
+  mkdir -p "$bin"
+  printf '#!/usr/bin/env bash\necho "Apache Maven 3.9.6"\n' >"$bin/fakemvn"
+  chmod +x "$bin/fakemvn"
+  PATH="$bin:$PATH"
+
+  run cicdfn_tool_ok fakemvn 3.9.0
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  cicdfn_tool_ok fakemvn 3.9.0
+  [ "$CICDFN_TOOL_STATUS" = ok ]
+  [ "$CICDFN_TOOL_FOUND" = 3.9.6 ]
+
+  run cicdfn_tool_ok fakemvn 3.10.0
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+
+  run cicdfn_tool_ok no-such-tool 1.0
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+}

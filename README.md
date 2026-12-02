@@ -10,7 +10,7 @@ Tasks **check** that the tools they need are present (and recent enough), but **
 
 | Stack | Tasks | Checked tools | Image tools |
 |---|---|---|---|
-| `jvm` | `maven:build` | java >= 17, mvn >= 3.9.0 (skipped when `./mvnw` exists) | temurin 25, maven 3.10 |
+| `jvm` | `maven:build` | java >= 17, mvn >= 3.9.0 (`./mvnw` as a fallback) | temurin 25, maven 3.10 |
 
 A stack is the unit you include; a task's prefix is the tool it drives (`maven:`).
 
@@ -51,7 +51,7 @@ Always pin a **tag or SHA**, never a branch. A full example is in [`examples/con
 | `--ca-certs <paths>` | `$CICDFN_CA_CERTS` | CA certificate files or folders to trust (see below) |
 | `--dry-run` | | Print the command only |
 
-Maven always runs with `--batch-mode --no-transfer-progress`. If the project has an executable `./mvnw`, it is used instead of `mvn`.
+Maven always runs with `--batch-mode --no-transfer-progress`. The installed `mvn` (>= 3.9) is used first; the project's `./mvnw` is only used when `mvn` is missing or too old. So in the images, or behind a proxy the wrapper can't go through, nothing is downloaded. The trade-off: the Maven version pinned by the wrapper is ignored when a recent enough `mvn` is installed.
 
 Values starting with `-` must be given with `=`, otherwise mise reads them as another flag: `--maven-args-append='-T 1C'`, `--maven-opts-append=-Xmx2g`.
 
