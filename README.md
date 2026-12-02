@@ -59,7 +59,7 @@ Maven always runs with `--batch-mode --no-transfer-progress`. If the project has
 
 All images are built from the same [`images/Dockerfile`](images/Dockerfile); the `STACKS` build arg picks the stacks (`jvm`, `"jvm node"`, or `all` for golden). Only the selected stacks are copied in. Tools are installed by mise **at build time** (versions in `images/<stack>/mise.toml`), and installing at run time is disabled.
 
-The [`images` workflow](.github/workflows/images.yml) builds every image on each push to `main`: one per stack folder, plus golden. It checks each image with `images/verify.sh`, then pushes it for `linux/amd64` and `linux/arm64`. Tag: `latest` only, for now. Pull requests build and verify, but don't push.
+The [`images` workflow](.github/workflows/images.yml) builds every image on each push to `main`: one per stack folder, plus golden. It checks each image with `images/verify.sh`, then pushes it for `linux/amd64` and `linux/arm64`. It can also be started by hand. Tag: `latest` only, for now.
 
 ```yaml
 # GitHub Actions

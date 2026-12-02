@@ -1,32 +1,25 @@
-# Builds, checks and pushes one image per stack plus the golden image
-# (every stack) to ghcr.io/nzuguem/ci-cd-functions/<image>.
-# Tag: latest only, for now.
 name: images
 
 on:
   push:
     branches: [main]
-    paths: &paths
+    paths:
       - "lib/**"
       - "stacks/**"
       - "images/**"
       - "mise.toml"
       - "tests/**"
       - ".github/workflows/images.yml"
-  pull_request:
-    paths: *paths
   workflow_dispatch:
 
 concurrency:
   group: images-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
 
 env:
   REGISTRY_IMAGE: ghcr.io/${{ github.repository_owner }}/ci-cd-functions
-  # Push only from main (push or manual run), never from a pull request
   PUSH: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
 
 jobs:
@@ -34,7 +27,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: jdx/mise-action@v5 # shellcheck, shfmt, bats from mise.toml
+      - uses: jdx/mise-action@v5
       - run: mise run lint
       - run: mise run test
 
