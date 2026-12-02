@@ -8,8 +8,10 @@ setup_sandbox() {
   STUB_BIN="$BATS_TEST_TMPDIR/bin"
   SYS_BIN="$BATS_TEST_TMPDIR/sys"
   CALLS="$BATS_TEST_TMPDIR/calls.log"
+  MAVEN_ENV="$BATS_TEST_TMPDIR/maven_env.log"
   mkdir -p "$STUB_BIN" "$SYS_BIN"
   : >"$CALLS"
+  : >"$MAVEN_ENV"
 
   # Only the system commands the tasks need are exposed
   local cmd
@@ -18,7 +20,8 @@ setup_sandbox() {
   done
   export PATH="$STUB_BIN:$SYS_BIN"
 
-  unset CICDFN_DRY_RUN CICDFN_COLOR NO_COLOR FORCE_COLOR CI GITHUB_ACTIONS
+  unset CICDFN_DRY_RUN CICDFN_COLOR NO_COLOR FORCE_COLOR CI GITHUB_ACTIONS \
+    MAVEN_OPTS MAVEN_ARGS
   cd "$BATS_TEST_TMPDIR" || return 1
   : >pom.xml
 }
@@ -34,6 +37,7 @@ if [[ "\$1" == "--version" || "\$1" == "-version" ]]; then
   exit 0
 fi
 echo "$name \$*" >>"$CALLS"
+echo "MAVEN_OPTS=\${MAVEN_OPTS-<unset>}|MAVEN_ARGS=\${MAVEN_ARGS-<unset>}" >>"$MAVEN_ENV"
 STUB
   /bin/chmod +x "$path"
 }
@@ -42,3 +46,6 @@ stub_java() { stub_tool java "openjdk version \"$1\" 2025-01-01"; }
 stub_mvn() { stub_tool mvn "Apache Maven $1 (abcdef)"; }
 
 calls() { /bin/cat "$CALLS"; }
+
+# maven_env: MAVEN_OPTS and MAVEN_ARGS seen by each stubbed tool call
+maven_env() { /bin/cat "$MAVEN_ENV"; }

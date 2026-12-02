@@ -5,6 +5,8 @@
 #USAGE flag "-g --goals <goals>" help="Maven goals/phases to run" default="package"
 #USAGE flag "-P --profiles <profiles>" help="Comma-separated Maven profiles to activate"
 #USAGE flag "--skip-tests" help="Skip tests (-DskipTests)"
+#USAGE flag "--maven-opts-append <opts>" help="JVM options appended to MAVEN_OPTS (e.g. -Xmx2g)"
+#USAGE flag "--maven-args-append <args>" help="Maven arguments appended to MAVEN_ARGS (e.g. '-T 1C'), Maven >= 3.9"
 #USAGE flag "--dry-run" help="Print the command without running it"
 set -euo pipefail
 
@@ -39,6 +41,17 @@ fi
 # Goals are space-separated on purpose (e.g. --goals "clean verify")
 # shellcheck disable=SC2206
 args+=($goals)
+
+# Append to the caller's MAVEN_OPTS / MAVEN_ARGS (never replace them).
+# Values are not logged: they often carry secrets (-Dtoken=...).
+if [[ -n "${usage_maven_opts_append:-}" ]]; then
+  export MAVEN_OPTS="${MAVEN_OPTS:+$MAVEN_OPTS }$usage_maven_opts_append"
+  cicdfn_log_info "appending to MAVEN_OPTS"
+fi
+if [[ -n "${usage_maven_args_append:-}" ]]; then
+  export MAVEN_ARGS="${MAVEN_ARGS:+$MAVEN_ARGS }$usage_maven_args_append"
+  cicdfn_log_info "appending to MAVEN_ARGS"
+fi
 
 cicdfn_log_info "building $pom with $mvn"
 cicdfn_run "$mvn" "${args[@]}"

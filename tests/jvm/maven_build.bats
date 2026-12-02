@@ -101,3 +101,46 @@ setup() {
   [ "$status" -eq 3 ]
   [[ "$output" == "::error::java >= 17 is required"* ]]
 }
+
+@test "--maven-opts-append appends to an existing MAVEN_OPTS" {
+  stub_java 21
+  stub_mvn 3.9.6
+  run env MAVEN_OPTS=-Xmx1g usage_maven_opts_append=-Dfoo=1 "$STACK/maven/build"
+  [ "$status" -eq 0 ]
+  [ "$(maven_env)" = "MAVEN_OPTS=-Xmx1g -Dfoo=1|MAVEN_ARGS=<unset>" ]
+}
+
+@test "--maven-opts-append sets MAVEN_OPTS when there was none" {
+  stub_java 21
+  stub_mvn 3.9.6
+  run env usage_maven_opts_append=-Xmx2g "$STACK/maven/build"
+  [ "$status" -eq 0 ]
+  [ "$(maven_env)" = "MAVEN_OPTS=-Xmx2g|MAVEN_ARGS=<unset>" ]
+}
+
+@test "--maven-args-append appends to an existing MAVEN_ARGS" {
+  stub_java 21
+  stub_mvn 3.9.6
+  run env MAVEN_ARGS=-e usage_maven_args_append="-T 1C" "$STACK/maven/build"
+  [ "$status" -eq 0 ]
+  [ "$(maven_env)" = "MAVEN_OPTS=<unset>|MAVEN_ARGS=-e -T 1C" ]
+}
+
+@test "without the flags, MAVEN_OPTS and MAVEN_ARGS reach Maven unchanged" {
+  stub_java 21
+  stub_mvn 3.9.6
+  run env MAVEN_OPTS=-Xmx1g MAVEN_ARGS=-e "$STACK/maven/build"
+  [ "$status" -eq 0 ]
+  [ "$(maven_env)" = "MAVEN_OPTS=-Xmx1g|MAVEN_ARGS=-e" ]
+}
+
+@test "appended values are never printed" {
+  stub_java 21
+  stub_mvn 3.9.6
+  run env usage_maven_opts_append=-Dtoken=s3cr3t usage_maven_args_append=-Dpass=hunter2 "$STACK/maven/build"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *s3cr3t* ]]
+  [[ "$output" != *hunter2* ]]
+  [[ "$output" == *"appending to MAVEN_OPTS"* ]]
+  [[ "$output" == *"appending to MAVEN_ARGS"* ]]
+}

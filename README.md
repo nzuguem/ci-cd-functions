@@ -46,9 +46,13 @@ Always pin a **tag or SHA**, never a branch. A full example is in [`examples/con
 | `-g, --goals <goals>` | `package` | Space-separated goals/phases |
 | `-P, --profiles <list>` | | `--activate-profiles` |
 | `--skip-tests` | | `-DskipTests` |
+| `--maven-opts-append <opts>` | | Appended to `MAVEN_OPTS` (JVM options, e.g. `-Xmx2g`) |
+| `--maven-args-append <args>` | | Appended to `MAVEN_ARGS` (Maven arguments, e.g. `-T 1C`) |
 | `--dry-run` | | Print the command only |
 
 Maven always runs with `--batch-mode --no-transfer-progress`. If the project has an executable `./mvnw`, it is used instead of `mvn`.
+
+The `-append` flags add to the `MAVEN_OPTS` / `MAVEN_ARGS` already set by the caller or the CI; they never replace them. Their values are not printed, since they often carry secrets. `MAVEN_ARGS` is only read by Maven 3.9 or later (watch out for a `./mvnw` pinned to an older version).
 
 ## Images
 
