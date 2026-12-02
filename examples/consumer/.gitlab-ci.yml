@@ -1,0 +1,9 @@
+build-in-image:
+  image: ghcr.io/nzuguem/ci-cd-functions/jvm:latest
+  script:
+    # The project's mise.toml has its own git includes: ignore it so only the
+    # image's tasks and tools are used.
+    - MISE_IGNORED_CONFIG_PATHS="$CI_PROJECT_DIR/mise.toml" mise run maven:build --goals verify
+  artifacts:
+    paths:
+      - target/*.jar

@@ -60,7 +60,26 @@ mise run release-tools >> mise.toml   # then fix duplicate [tools] tables, and m
 
 These are known good versions, not the only ones that work: the tasks only check the minimum versions listed in the table above. Tools that come from the system rather than mise, such as `git` for the `release` stack, are not listed.
 
-Always pin a **tag or SHA**, never a branch. A full example is in [`examples/consumer`](examples/consumer).
+Always pin a **tag or SHA**, never a branch.
+
+### Example project
+
+[`examples/consumer`](examples/consumer) is a small Maven project that builds with the `jvm` image in three ways, all running `mise run maven:build --goals verify`:
+
+| File | How |
+|---|---|
+| [`.github/workflows/ci.yml`](examples/consumer/.github/workflows/ci.yml) | GitHub Actions: one job in the `jvm` image |
+| [`.gitlab-ci.yml`](examples/consumer/.gitlab-ci.yml) | GitLab CI: one job in the `jvm` image |
+| [`dagger.json`](examples/consumer/dagger.json) + [`.dagger/`](examples/consumer/.dagger) | Dagger module written in Java: the build runs in the `jvm` image |
+
+```sh
+cd examples/consumer
+dagger call build stdout                     # maven:build in the jvm image
+dagger call build --goals "clean verify" stdout
+dagger call target export --path target      # brings back target/ (the jar)
+```
+
+The Dagger pipeline is a Dagger **module** (`dagger init --sdk=java`), not a standalone program, because the Dagger Java SDK is not published on Maven Central: Dagger builds it inside its Java modules. Each `@Function` of [`ConsumerCi.java`](examples/consumer/.dagger/src/main/java/io/dagger/modules/consumerci/ConsumerCi.java) takes the project folder (by default `.`), the Maven goals and the image (`--image ghcr.io/nzuguem/ci-cd-functions/golden:latest` works too). The Maven repository is kept between runs in a Dagger cache volume.
 
 ### `maven:build`
 
@@ -292,7 +311,7 @@ images/<stack>/             everything about one domain's image:
 images/assemble.sh          selects the stacks and generates the image's mise config
 images/verify.sh            checks an image: tasks, tools, smoke tests
 tests/                      bats tests (stubbed tools, isolated PATH)
-examples/consumer/          sample consumer project
+examples/consumer/          sample consumer project (GitHub Actions, GitLab CI, Dagger Java module)
 ```
 
 ## Development
