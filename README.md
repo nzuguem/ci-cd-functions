@@ -122,13 +122,22 @@ Adding a task: create an executable file in `stacks/<stack>/<ns>/` with `#MISE` 
 
 Adding a stack: create `stacks/<stack>/` and `images/<stack>/mise.toml` with its tools (required, a test checks it), plus one `images/<stack>/<element>.smoke.sh` per tool or task family. `image:verify` runs each smoke test in its own empty folder. The golden image picks it up automatically.
 
-## To validate during the POC
+## POC status
 
-1. **Naming**: including `//stacks/jvm` exposes `maven:build` (sub-folder -> `:`).
-2. **Shared lib**: tasks find `lib/common.sh` from the git checkout cached by mise (path relative to `BASH_SOURCE`).
-3. **Working directory**: `#MISE dir="{{cwd}}"` makes remote tasks run in the consumer project.
-4. **Minimum mise version** to require on the consumer side.
-5. **Image size**: about 770 MB uncompressed for `jvm` (JDK 350 MB, mise binary 170 MB, Debian + git 220 MB). Possible savings: a JRE-less slim JDK, no git, a smaller base.
+Validated (mise 2026.11.15 locally, 2026.12.0 in the images):
+
+- **Naming**: including `//stacks/jvm` over git exposes `maven:build` (sub-folder -> `:`).
+- **Shared lib**: tasks find `lib/common.sh` in the git checkout cached by mise (path relative to `BASH_SOURCE`).
+- **Working directory**: `#MISE dir="{{cwd}}"` makes the remote task run in the consumer project (checked with [`examples/consumer`](examples/consumer): `mise run maven:build` produces its jar).
+- **Image config**: mise merges `[tools]` across `/etc/mise/conf.d/*.toml` but not `task_config.includes` (the last file wins), hence the single generated `/etc/mise/config.toml`.
+- **Project includes in an image**: `MISE_IGNORED_CONFIG_PATHS="$PWD/mise.toml"` makes only the image's tasks load.
+- **Non-root**: the images work with `--user 1000:1000`.
+
+Still open:
+
+1. **Minimum mise version** to require on the consumer side.
+2. **Image size**: about 770 MB uncompressed for `jvm` (JDK 350 MB, mise binary 170 MB, Debian + git 220 MB). Possible savings: a JRE-less slim JDK, no git, a smaller base.
+3. **Publishing**: no `v0.1.0` tag and no `ghcr.io/nzuguem/ci-cd-functions/*` images yet.
 
 ## License
 
