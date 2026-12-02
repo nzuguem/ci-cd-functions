@@ -1,0 +1,116 @@
+# Builds, checks and pushes one image per stack plus the golden image
+# (every stack) to ghcr.io/nzuguem/ci-cd-functions/<image>.
+# Tag: latest only, for now.
+name: images
+
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - "lib/**"
+      - "stacks/**"
+      - "images/**"
+      - "mise.toml"
+      - "tests/**"
+      - ".github/workflows/images.yml"
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+concurrency:
+  group: images-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  REGISTRY_IMAGE: ghcr.io/${{ github.repository_owner }}/ci-cd-functions
+  # Push only from main (push or manual run), never from a pull request
+  PUSH: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5 # shellcheck, shfmt, bats from mise.toml
+      - run: mise run lint
+      - run: mise run test
+
+  matrix:
+    runs-on: ubuntu-latest
+    outputs:
+      images: ${{ steps.list.outputs.images }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: list
+        name: One image per stack folder, plus golden
+        run: |
+          images="$( (for dir in stacks/*/; do basename "$dir"; done; echo golden) | jq -R . | jq -sc .)"
+          echo "images=$images" >>"$GITHUB_OUTPUT"
+          echo "images: $images"
+
+  image:
+    needs: [checks, matrix]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ${{ fromJSON(needs.matrix.outputs.images) }}
+    name: image (${{ matrix.image }})
+    steps:
+      - uses: actions/checkout@v7
+
+      - id: args
+        name: Stacks of the image
+        run: |
+          if [ "${{ matrix.image }}" = golden ]; then
+            echo "stacks=all" >>"$GITHUB_OUTPUT"
+          else
+            echo "stacks=${{ matrix.image }}" >>"$GITHUB_OUTPUT"
+          fi
+
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Build (linux/amd64) for verification
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: images/Dockerfile
+          build-args: STACKS=${{ steps.args.outputs.stacks }}
+          platforms: linux/amd64
+          load: true
+          tags: ci-cd-functions/${{ matrix.image }}:ci
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,scope=${{ matrix.image }},mode=max
+
+      - name: Verify (tasks, tools, smoke tests)
+        run: |
+          docker run --rm -v "$PWD/images:/cicdfn-images:ro" \
+            "ci-cd-functions/${{ matrix.image }}:ci" bash /cicdfn-images/verify.sh
+
+      - name: Log in to ghcr.io
+        if: env.PUSH == 'true'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build (amd64 + arm64) and push
+        if: env.PUSH == 'true'
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: images/Dockerfile
+          build-args: STACKS=${{ steps.args.outputs.stacks }}
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ env.REGISTRY_IMAGE }}/${{ matrix.image }}:latest
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,scope=${{ matrix.image }},mode=max

@@ -59,12 +59,14 @@ Maven always runs with `--batch-mode --no-transfer-progress`. If the project has
 
 All images are built from the same [`images/Dockerfile`](images/Dockerfile); the `STACKS` build arg picks the stacks (`jvm`, `"jvm node"`, or `all` for golden). Only the selected stacks are copied in. Tools are installed by mise **at build time** (versions in `images/<stack>/mise.toml`), and installing at run time is disabled.
 
+The [`images` workflow](.github/workflows/images.yml) builds every image on each push to `main`: one per stack folder, plus golden. It checks each image with `images/verify.sh`, then pushes it for `linux/amd64` and `linux/arm64`. Tag: `latest` only, for now. Pull requests build and verify, but don't push.
+
 ```yaml
 # GitHub Actions
 jobs:
   build:
     runs-on: ubuntu-latest
-    container: ghcr.io/nzuguem/ci-cd-functions/jvm:0.1.0
+    container: ghcr.io/nzuguem/ci-cd-functions/jvm:latest
     steps:
       - uses: actions/checkout@v4
       - run: mise run maven:build
@@ -137,7 +139,7 @@ Still open:
 
 1. **Minimum mise version** to require on the consumer side.
 2. **Image size**: about 770 MB uncompressed for `jvm` (JDK 350 MB, mise binary 170 MB, Debian + git 220 MB). Possible savings: a JRE-less slim JDK, no git, a smaller base.
-3. **Publishing**: no `v0.1.0` tag and no `ghcr.io/nzuguem/ci-cd-functions/*` images yet.
+3. **Versioning**: images are published as `latest` only; no `v0.1.0` git tag or versioned image tags yet.
 
 ## License
 
