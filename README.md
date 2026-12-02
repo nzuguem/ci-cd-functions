@@ -1,3 +1,7 @@
+<p align="center">
+  <img src=".github/assets/logo.svg" alt="ci-cd-functions: We write the score, you pick the orchestra." width="520">
+</p>
+
 # ci-cd-functions
 
 Ready-to-use [mise](https://mise.jdx.dev) tasks, grouped into **stacks**, that behave the same locally and in any CI.

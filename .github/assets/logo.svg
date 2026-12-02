@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="520" height="140" viewBox="0 0 520 140" role="img" aria-labelledby="title desc">
+  <title id="title">ci-cd-functions</title>
+  <desc id="desc">We write the score, you pick the orchestra.</desc>
+  <style>
+    .word { fill: #111827; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 34px; font-weight: 600; }
+    .accent { fill: #16a34a; }
+    .slogan { fill: #4b5563; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 16px; }
+    @media (prefers-color-scheme: dark) {
+      .word { fill: #f9fafb; }
+      .accent { fill: #4ade80; }
+      .slogan { fill: #9ca3af; }
+    }
+  </style>
+  <rect x="10" y="10" width="120" height="120" rx="22" fill="#111827"/>
+  <circle cx="26" cy="26" r="3.5" fill="#f87171"/>
+  <circle cx="38" cy="26" r="3.5" fill="#fbbf24"/>
+  <circle cx="50" cy="26" r="3.5" fill="#4ade80"/>
+  <text x="22" y="92" fill="#4ade80" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="28" font-weight="600">&gt;</text>
+  <g fill="none" stroke="#ffffff" stroke-opacity="0.8" stroke-width="2.5" stroke-linecap="round">
+    <path d="M61 82 C78 82, 80 58, 96 58"/>
+    <line x1="61" y1="82" x2="96" y2="82"/>
+    <path d="M61 82 C78 82, 80 106, 96 106"/>
+  </g>
+  <circle cx="56" cy="82" r="6" fill="#ffffff"/>
+  <circle cx="102" cy="58" r="5.5" fill="#fbbf24"/>
+  <circle cx="102" cy="82" r="5.5" fill="#ffffff"/>
+  <circle cx="102" cy="106" r="5.5" fill="#a5f3fc"/>
+  <text class="word" x="152" y="72">ci-cd-<tspan class="accent">functions</tspan></text>
+  <text class="slogan" x="153" y="102">We write the score, you pick the orchestra.</text>
+</svg>
