@@ -52,7 +52,9 @@ cicdfn_jvm_truststore() {
   for file in "${CICDFN_CA_FILES[@]}"; do
     name="$(basename "$file")"
     name="${name%.*}"
-    parts="$(awk -v dir="$work/certs" -v base="$name" '
+    # LC_ALL=C: a DER file is binary, and some awks (macOS) fail on bytes
+    # that are not valid in a UTF-8 locale
+    parts="$(LC_ALL=C awk -v dir="$work/certs" -v base="$name" '
       /-----BEGIN CERTIFICATE-----/ { n++; out = dir "/" base "-" n ".pem" }
       out != "" { print > out }
       /-----END CERTIFICATE-----/ { close(out); out = "" }

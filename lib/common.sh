@@ -142,8 +142,8 @@ cicdfn_tool_version() {
   # -Dstyle.color=always) starts with ESC[1m, whose "1" would be read as
   # the version.
   printf '%s\n' "$raw" |
-    awk '{ gsub(/\033\[[0-9;]*[A-Za-z]/, ""); print }' |
-    grep -oE '[0-9]+(\.[0-9]+)*' | head -n 1
+    LC_ALL=C awk '{ gsub(/\033\[[0-9;]*[A-Za-z]/, ""); print }' |
+    LC_ALL=C grep -oE '[0-9]+(\.[0-9]+)*' | head -n 1
 }
 
 # cicdfn_version_ge <a> <b>: true if a >= b (numeric x.y.z comparison)

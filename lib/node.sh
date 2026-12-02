@@ -37,7 +37,7 @@ cicdfn_node_ca_bundle() {
   # 3. Add every certificate
   CICDFN_NODE_CA_COUNT=0
   for file in "${CICDFN_CA_FILES[@]}"; do
-    n="$(grep -c -- '-----BEGIN CERTIFICATE-----' "$file" || true)"
+    n="$(LC_ALL=C grep -c -- '-----BEGIN CERTIFICATE-----' "$file" || true)" # binary-safe (DER)
     if [[ "$n" -eq 0 ]]; then
       # No PEM marker: a single DER certificate
       {
