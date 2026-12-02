@@ -5,13 +5,17 @@
 #USAGE flag "-g --goals <goals>" help="Maven goals/phases to run" default="package"
 #USAGE flag "-P --profiles <profiles>" help="Comma-separated Maven profiles to activate"
 #USAGE flag "--skip-tests" help="Skip tests (-DskipTests)"
-#USAGE flag "--maven-opts-append <opts>" help="JVM options appended to MAVEN_OPTS (e.g. -Xmx2g)"
-#USAGE flag "--maven-args-append <args>" help="Maven arguments appended to MAVEN_ARGS (e.g. '-T 1C'), Maven >= 3.9"
+#USAGE flag "--maven-opts-append <opts>" help="JVM options appended to MAVEN_OPTS, use = (e.g. --maven-opts-append=-Xmx2g)"
+#USAGE flag "--maven-args-append <args>" help="Maven arguments appended to MAVEN_ARGS, use = (e.g. --maven-args-append='-T 1C'), Maven >= 3.9"
+#USAGE flag "--ca-certs <paths>" help="CA certificate files or folders (PEM/DER), space-separated, added to a copy of the JDK truststore (default: CICDFN_CA_CERTS)"
 #USAGE flag "--dry-run" help="Print the command without running it"
 set -euo pipefail
 
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 # shellcheck source=../../../lib/common.sh
-source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)/lib/common.sh"
+source "$root/lib/common.sh"
+# shellcheck source=../../../lib/jvm.sh
+source "$root/lib/jvm.sh"
 
 readonly JAVA_MIN_VERSION="17"
 readonly MAVEN_MIN_VERSION="3.9.0"
@@ -41,6 +45,17 @@ fi
 # Goals are space-separated on purpose (e.g. --goals "clean verify")
 # shellcheck disable=SC2206
 args+=($goals)
+
+# User-provided CAs: imported into a copy of the JDK truststore, which Maven
+# then uses. Done before --maven-opts-append so a caller can still override.
+ca_certs="${usage_ca_certs:-${CICDFN_CA_CERTS:-}}"
+if [[ -n "$ca_certs" ]]; then
+  # Space-separated list of files or folders, on purpose
+  # shellcheck disable=SC2086
+  cicdfn_jvm_truststore $ca_certs
+  export MAVEN_OPTS="${MAVEN_OPTS:+$MAVEN_OPTS }-Djavax.net.ssl.trustStore=$CICDFN_JVM_TRUSTSTORE -Djavax.net.ssl.trustStorePassword=$CICDFN_JVM_STOREPASS -Djavax.net.ssl.trustStoreType=PKCS12"
+  cicdfn_log_info "added $CICDFN_JVM_CA_COUNT CA certificate(s) to a copy of the JDK truststore"
+fi
 
 # Append to the caller's MAVEN_OPTS / MAVEN_ARGS (never replace them).
 # Values are not logged: they often carry secrets (-Dtoken=...).

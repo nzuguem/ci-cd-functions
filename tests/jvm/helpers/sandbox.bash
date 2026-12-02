@@ -15,7 +15,7 @@ setup_sandbox() {
 
   # Only the system commands the tasks need are exposed
   local cmd
-  for cmd in bash env dirname grep head tr cat rm; do
+  for cmd in bash env dirname basename grep head tr cat rm awk cp mkdir mktemp; do
     ln -s "$(command -v "$cmd")" "$SYS_BIN/$cmd"
   done
   export PATH="$STUB_BIN:$SYS_BIN"
@@ -42,7 +42,43 @@ STUB
   /bin/chmod +x "$path"
 }
 
-stub_java() { stub_tool java "openjdk version \"$1\" 2025-01-01"; }
+# stub_java <version>: fake java whose java.home is a fake JDK ($FAKE_JDK)
+# holding a cacerts file and a keytool stub. The keytool stub logs its calls
+# and appends the imported alias to the keystore it is given.
+stub_java() {
+  FAKE_JDK="$BATS_TEST_TMPDIR/jdk"
+  mkdir -p "$FAKE_JDK/bin" "$FAKE_JDK/lib/security"
+  echo "original cacerts" >"$FAKE_JDK/lib/security/cacerts"
+  cat >"$FAKE_JDK/bin/keytool" <<STUB
+#!/usr/bin/env bash
+echo "keytool \$*" >>"$CALLS"
+store="" alias=""
+while [[ \$# -gt 0 ]]; do
+  case "\$1" in
+    -keystore) store="\$2"; shift ;;
+    -alias) alias="\$2"; shift ;;
+  esac
+  shift
+done
+echo "\$alias" >>"\$store"
+STUB
+  /bin/chmod +x "$FAKE_JDK/bin/keytool"
+  cat >"$STUB_BIN/java" <<STUB
+#!/usr/bin/env bash
+if [[ "\$1" == -XshowSettings* ]]; then
+  echo "Property settings:" >&2
+  echo "    java.home = $FAKE_JDK" >&2
+  echo "openjdk version \"$1\" 2025-01-01" >&2
+  exit 0
+fi
+if [[ "\$1" == "-version" || "\$1" == "--version" ]]; then
+  echo "openjdk version \"$1\" 2025-01-01" >&2
+  exit 0
+fi
+echo "java \$*" >>"$CALLS"
+STUB
+  /bin/chmod +x "$STUB_BIN/java"
+}
 stub_mvn() { stub_tool mvn "Apache Maven $1 (abcdef)"; }
 
 calls() { /bin/cat "$CALLS"; }

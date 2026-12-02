@@ -10,7 +10,7 @@ Tasks **check** that the tools they need are present (and recent enough), but **
 
 | Stack | Tasks | Checked tools | Image tools |
 |---|---|---|---|
-| `jvm` | `maven:build` | java >= 17, mvn >= 3.9.0 (skipped when `./mvnw` exists) | temurin 21, maven 3.9 |
+| `jvm` | `maven:build` | java >= 17, mvn >= 3.9.0 (skipped when `./mvnw` exists) | temurin 25, maven 3.10 |
 
 A stack is the unit you include; a task's prefix is the tool it drives (`maven:`).
 
@@ -48,11 +48,34 @@ Always pin a **tag or SHA**, never a branch. A full example is in [`examples/con
 | `--skip-tests` | | `-DskipTests` |
 | `--maven-opts-append <opts>` | | Appended to `MAVEN_OPTS` (JVM options, e.g. `-Xmx2g`) |
 | `--maven-args-append <args>` | | Appended to `MAVEN_ARGS` (Maven arguments, e.g. `-T 1C`) |
+| `--ca-certs <paths>` | `$CICDFN_CA_CERTS` | CA certificate files or folders to trust (see below) |
 | `--dry-run` | | Print the command only |
 
 Maven always runs with `--batch-mode --no-transfer-progress`. If the project has an executable `./mvnw`, it is used instead of `mvn`.
 
+Values starting with `-` must be given with `=`, otherwise mise reads them as another flag: `--maven-args-append='-T 1C'`, `--maven-opts-append=-Xmx2g`.
+
 The `-append` flags add to the `MAVEN_OPTS` / `MAVEN_ARGS` already set by the caller or the CI; they never replace them. Their values are not printed, since they often carry secrets. `MAVEN_ARGS` is only read by Maven 3.9 or later (watch out for a `./mvnw` pinned to an older version).
+
+#### Trusting your own CA certificates
+
+Behind a corporate proxy, or with an internal Nexus/Artifactory, Maven needs the company's CA, otherwise it fails with `PKIX path building failed`. Give the CAs with `--ca-certs` or `CICDFN_CA_CERTS`: files or folders (`*.crt`, `*.pem`, `*.cer` in a folder), space-separated, PEM (bundles included) or DER.
+
+The task copies the `cacerts` of the JDK in use to a temporary file (in `RUNNER_TEMP` or `TMPDIR`), imports each certificate into it with `keytool`, and points Maven to it through `MAVEN_OPTS` (`-Djavax.net.ssl.trustStore=...`). The JDK itself is never modified, and the copy is deleted when the task ends.
+
+```yaml
+# GitLab CI: CORP_CA is a "File" variable holding the PEM bundle
+build:
+  image: ghcr.io/nzuguem/ci-cd-functions/jvm:latest
+  variables:
+    CICDFN_CA_CERTS: $CORP_CA
+  script:
+    - mise run maven:build
+```
+
+Limits:
+- JVMs **forked** by Maven (surefire/failsafe tests) don't inherit `MAVEN_OPTS`. If your tests make HTTPS calls, pass the trustStore to them through `argLine`.
+- `./mvnw` downloads Maven with `curl`/`wget` when they are available, and those use the system CAs, not this truststore.
 
 ## Images
 

@@ -14,7 +14,7 @@ includes = ["stacks/jvm"]
 [tasks.lint]
 description = "Static analysis (shellcheck) and formatting check (shfmt)"
 run = [
-  "shellcheck -x lib/common.sh stacks/*/*/* images/*.sh images/*/*.sh tests/*/helpers/*.bash",
+  "shellcheck -x lib/*.sh stacks/*/*/* images/*.sh images/*/*.sh tests/*/helpers/*.bash",
   "shfmt --diff --indent 2 --case-indent lib stacks images",
 ]
 
