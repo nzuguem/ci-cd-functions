@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
-# Tests for git:changelog (a TypeScript task run by Deno). Uses the real git
-# and deno, in a throwaway repository.
+# Tests for git:changelog (a Python task run by uv). Uses the real git, uv
+# and python, in a throwaway repository.
 
 bats_require_minimum_version 1.5.0
 
@@ -8,11 +8,8 @@ setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
   TASK="$REPO_ROOT/stacks/release/git/changelog"
 
-  unset CICDFN_COLOR NO_COLOR FORCE_COLOR CI GITHUB_ACTIONS \
+  unset CICDFN_COLOR NO_COLOR FORCE_COLOR CI GITHUB_ACTIONS GITLAB_CI \
     usage_from usage_to usage_tag_prefix usage_title usage_output
-  # The repository lives outside this project: pin the deno of its mise.toml
-  MISE_DENO_VERSION="$(cd "$REPO_ROOT" && mise current deno)"
-  export MISE_DENO_VERSION
   # No user/system git config, a fixed identity
   export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
   export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.com

@@ -15,7 +15,7 @@ setup_sandbox() {
 
   # Only the system commands the tasks need are exposed
   local cmd
-  for cmd in bash env dirname basename grep head tr cat rm awk cp mkdir mktemp base64 fold; do
+  for cmd in bash env dirname basename grep head tr cat rm awk cp mkdir mktemp id base64 fold; do
     ln -s "$(command -v "$cmd")" "$SYS_BIN/$cmd"
   done
   export PATH="$STUB_BIN:$SYS_BIN"

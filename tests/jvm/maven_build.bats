@@ -1,6 +1,8 @@
 #!/usr/bin/env bats
 # Tests for maven:build
 
+bats_require_minimum_version 1.5.0
+
 load helpers/sandbox
 
 setup() {
@@ -143,4 +145,14 @@ setup() {
   [[ "$output" != *hunter2* ]]
   [[ "$output" == *"appending to MAVEN_OPTS"* ]]
   [[ "$output" == *"appending to MAVEN_ARGS"* ]]
+}
+
+@test "a HOME that is not writable (non-root container) moves to the temp dir" {
+  stub_java 21
+  stub_mvn 3.9.6
+  mkdir -p ro tmp
+  /bin/chmod 555 ro
+  run --separate-stderr env HOME="$PWD/ro" TMPDIR="$PWD/tmp" "$STACK/maven/build"
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"HOME ($PWD/ro) is not writable: using $PWD/tmp/cicdfn-home-"* ]]
 }

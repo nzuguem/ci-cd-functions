@@ -50,6 +50,8 @@ fi
 
 cicdfn_require_tool node "$NODE_MIN_VERSION"
 cicdfn_require_tool npm "$NPM_MIN_VERSION"
+# npm (~/.npm) needs a writable HOME (non-root containers often lack one)
+cicdfn_ensure_home
 
 # User-provided CAs: gathered in a temporary PEM bundle that node (and so
 # npm) loads on top of its own CAs.

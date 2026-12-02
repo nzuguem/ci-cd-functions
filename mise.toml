@@ -8,7 +8,6 @@ bats = "1"
 uv = "0.13"
 python = "3.14"
 ruff = "0.17"
-deno = "2"
 
 [task_config]
 # Dogfooding: the stack tasks are usable in this repo too.
@@ -21,28 +20,15 @@ run = [
   # Tasks can be bash or Python: shellcheck only gets the bash ones
   "shellcheck -x lib/*.sh $(grep -l '^#!/usr/bin/env bash' stacks/*/*-tools stacks/*/*/*) images/*.sh images/*/*.sh tests/*/helpers/*.bash",
   "shfmt --diff --indent 2 --case-indent lib stacks images",
-  "ruff check lib $(grep -l '^#!/usr/bin/env -S uv' stacks/*/*/*)",
-  "ruff format --check lib $(grep -l '^#!/usr/bin/env -S uv' stacks/*/*/*)",
-  "deno lint --no-config lib/cicdfn.ts && for f in $(grep -l '^#!/usr/bin/env -S deno' stacks/*/*/*); do deno lint --no-config - --ext=ts <\"$f\"; done",
-  "deno fmt --no-config --check --line-width 120 --ext ts lib/cicdfn.ts $(grep -l '^#!/usr/bin/env -S deno' stacks/*/*/*)",
-  # deno check needs a .ts name: type-check the tasks through .ts links in a
-  # temporary copy of the layout (the tasks import ../../../lib/cicdfn.ts)
-  """
-  tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
-  ln -s "$PWD/lib" "$tmp/lib"
-  for f in $(grep -l '^#!/usr/bin/env -S deno' stacks/*/*/*); do
-    mkdir -p "$tmp/$(dirname "$f")"; ln -s "$PWD/$f" "$tmp/$f.ts"
-  done
-  deno check --quiet --no-config lib/cicdfn.ts "$tmp"/stacks/*/*/*.ts
-  """,
+  "ruff check lib tests $(grep -l '^#!/usr/bin/env -S uv' stacks/*/*/*)",
+  "ruff format --check lib tests $(grep -l '^#!/usr/bin/env -S uv' stacks/*/*/*)",
 ]
 
 [tasks.fmt]
 description = "Format shell (shfmt) and Python (ruff) scripts"
 run = [
   "shfmt --write --indent 2 --case-indent lib stacks images",
-  "ruff format lib $(grep -l '^#!/usr/bin/env -S uv' stacks/*/*/*)",
-  "deno fmt --no-config --line-width 120 --ext ts lib/cicdfn.ts $(grep -l '^#!/usr/bin/env -S deno' stacks/*/*/*)",
+  "ruff format lib tests $(grep -l '^#!/usr/bin/env -S uv' stacks/*/*/*)",
 ]
 
 [tasks.test]

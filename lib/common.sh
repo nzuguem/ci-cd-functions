@@ -98,6 +98,38 @@ cicdfn_run() {
   "$@"
 }
 
+# --- Task outputs ------------------------------------------------------------
+# cicdfn_set_output <name> <value>
+# Hands a value to the next steps/jobs of the CI:
+#   GITHUB_OUTPUT set                -> appended to it (GitHub Actions step output)
+#   CICDFN_DOTENV set, or GITLAB_CI  -> appended to that file (default:
+#                                       cicdfn.env), a GitLab dotenv report
+# Dotenv rules (GitLab): one KEY=value per line, no empty or multiline value,
+# so an empty value is left out of the dotenv file.
+cicdfn_set_output() {
+  local name="$1" value="$2" dotenv
+  if [[ "$value" == *$'\n'* ]]; then
+    cicdfn_log_warn "output $name not written: multiline values are not supported"
+    return 0
+  fi
+  if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
+    printf '%s=%s\n' "$name" "$value" >>"$GITHUB_OUTPUT"
+  fi
+  dotenv="$(_cicdfn_dotenv_file)"
+  if [[ -n "$dotenv" && -n "$value" ]]; then
+    printf '%s=%s\n' "$name" "$value" >>"$dotenv"
+  fi
+}
+
+# _cicdfn_dotenv_file: path of the dotenv file, empty when none is wanted
+_cicdfn_dotenv_file() {
+  if [[ -n "${CICDFN_DOTENV:-}" ]]; then
+    printf '%s' "$CICDFN_DOTENV"
+  elif [[ "${GITLAB_CI:-}" == "true" ]]; then
+    printf '%s' "cicdfn.env"
+  fi
+}
+
 # --- Versions ----------------------------------------------------------------
 # cicdfn_tool_version <tool>: installed version (e.g. 3.9.6 or 21), empty if unknown
 cicdfn_tool_version() {
@@ -213,6 +245,26 @@ cicdfn_temp_dir() {
   CICDFN_TEMP_DIR="$(mktemp -d "${tmp_root%/}/cicdfn-$1.XXXXXX")"
   # shellcheck disable=SC2064 # expand the path now, on purpose
   trap "rm -rf '$CICDFN_TEMP_DIR'" EXIT
+}
+
+# --- Home folder -------------------------------------------------------------
+# cicdfn_ensure_home: makes sure HOME is a writable folder. A container started
+# with a user id that has no home (docker run --user 1000:1000) gets HOME=/,
+# where Maven (~/.m2) and npm (~/.npm) can't write. HOME then moves to a
+# folder of the temp dir (RUNNER_TEMP or TMPDIR), one per user id, kept
+# between the tasks of the same job.
+cicdfn_ensure_home() {
+  if [[ -n "${HOME:-}" && -d "$HOME" && -w "$HOME" ]]; then
+    return 0
+  fi
+  local home="${RUNNER_TEMP:-${TMPDIR:-/tmp}}"
+  home="${home%/}/cicdfn-home-$(id -u)"
+  mkdir -p "$home" 2>/dev/null || true
+  if [[ ! -w "$home" ]]; then
+    cicdfn_die 1 "HOME (${HOME:-unset}) is not writable, and neither is $home: set HOME to a writable folder"
+  fi
+  cicdfn_log_info "HOME (${HOME:-unset}) is not writable: using $home"
+  export HOME="$home"
 }
 
 # --- Stack tools -------------------------------------------------------------

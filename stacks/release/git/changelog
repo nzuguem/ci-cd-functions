@@ -1,152 +1,169 @@
-#!/usr/bin/env -S deno run --ext=ts --quiet --no-config --no-lock --no-remote --no-npm --no-prompt --allow-run=git --allow-env --allow-read --allow-write
-//MISE description="Generate a Markdown changelog from the Conventional Commits of a git range"
-//MISE dir="{{cwd}}"
-//USAGE flag "--from <ref>" help="Start of the range, excluded (default: last version tag before --to, else the whole history)"
-//USAGE flag "--to <ref>" help="End of the range, included" default="HEAD"
-//USAGE flag "--tag-prefix <prefix>" help="Prefix of the version tags (empty for none)" default="v"
-//USAGE flag "--title <title>" help="Section title (default: the version of --to when it is a version tag, else Unreleased)"
-//USAGE flag "-o --output <file>" help="Write the changelog to this file (overwritten) instead of stdout"
+#!/usr/bin/env -S uv run --script --quiet --offline --no-python-downloads
+# MISE description="Generate a Markdown changelog from the Conventional Commits of a git range"
+# MISE dir="{{cwd}}"
+# USAGE flag "--from <ref>" help="Start of the range, excluded (default: last version tag before --to, else the whole history)"
+# USAGE flag "--to <ref>" help="End of the range, included" default="HEAD"
+# USAGE flag "--tag-prefix <prefix>" help="Prefix of the version tags (empty for none)" default="v"
+# USAGE flag "--title <title>" help="Section title (default: the version of --to when it is a version tag, else Unreleased)"
+# USAGE flag "-o --output <file>" help="Write the changelog to this file (overwritten) instead of stdout"
+# /// script
+# requires-python = ">=3.11"
+# dependencies = []
+# ///
+"""git:changelog: Markdown changelog of the Conventional Commits in <from>..<to>.
 
-/**
- * git:changelog: Markdown changelog of the Conventional Commits in <from>..<to>.
- *
- * Sections: Breaking changes (type! or BREAKING CHANGE footer), Features
- * (feat), Bug fixes (fix), Performance (perf). Other types are left out.
- * Same commit rules as git:next-version.
- */
+Sections: Breaking changes (type! or BREAKING CHANGE footer), Features
+(feat), Bug fixes (fix), Performance (perf). Other types are left out.
+Same commit rules as git:next-version.
+"""
 
-import * as cicdfn from "../../../lib/cicdfn.ts";
+from __future__ import annotations
 
-const GIT_MIN_VERSION = "2.30";
-const SEMVER = /^(\d+)\.(\d+)\.(\d+)$/;
-const HEADER = /^(?<type>[A-Za-z]+)(?:\((?<scope>[^)]*)\))?(?<breaking>!)?:\s+(?<description>.*)$/;
-const BREAKING_FOOTER = /^BREAKING[ -]CHANGE:\s+(?<note>.*)$/m;
-const SECTIONS: [string, string][] = [["feat", "Features"], ["fix", "Bug fixes"], ["perf", "Performance"]];
+import os
+import re
+import sys
+from dataclasses import dataclass
+from pathlib import Path
 
-interface Commit {
-  sha: string;
-  type: string;
-  scope: string;
-  description: string;
-  breaking: string | null; // breaking note, null if not breaking
-}
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "lib"))
+import cicdfn
 
-const arg = (name: string, fallback = ""): string => Deno.env.get(`usage_${name}`) ?? fallback;
+GIT_MIN_VERSION = "2.30"
+SEMVER = re.compile(r"(\d+)\.(\d+)\.(\d+)")
+HEADER = re.compile(r"^(?P<type>[A-Za-z]+)(?:\((?P<scope>[^)]*)\))?(?P<breaking>!)?:\s+(?P<description>.*)$")
+BREAKING_FOOTER = re.compile(r"^BREAKING[ -]CHANGE:\s+(?P<note>.*)$", re.MULTILINE)
+SECTIONS = (("feat", "Features"), ("fix", "Bug fixes"), ("perf", "Performance"))
 
-/** Full sha of a ref's commit, or dies (code 2) if the ref is unknown. */
-function commitOf(ref: string, flag: string): string {
-  const out = cicdfn.git("rev-parse", "--verify", "--quiet", `${ref}^{commit}`);
-  if (out.code !== 0) cicdfn.die(cicdfn.EXIT_USAGE, `${flag}: unknown git ref: ${ref}`);
-  return out.stdout.trim();
-}
 
-/** Version of a <prefix>X.Y.Z tag, null for any other tag. */
-function versionOf(tag: string, prefix: string): number[] | null {
-  if (!tag.startsWith(prefix)) return null;
-  const match = SEMVER.exec(tag.slice(prefix.length));
-  return match ? match.slice(1).map(Number) : null;
-}
+@dataclass
+class Commit:
+    sha: str
+    type: str
+    scope: str
+    description: str
+    breaking: str | None  # breaking note, None if not breaking
 
-const compare = (a: number[], b: number[]): number => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
 
-/** Highest version tag merged into `to`, not pointing at `to` itself. */
-function previousTag(to: string, toSha: string, prefix: string): string | null {
-  const out = cicdfn.git("tag", "--merged", to);
-  if (out.code !== 0) cicdfn.die(1, `git tag failed: ${out.stderr.trim()}`);
-  let best: [string, number[]] | null = null;
-  for (const tag of out.stdout.split(/\s+/).filter(Boolean)) {
-    const version = versionOf(tag, prefix);
-    if (!version || (best && compare(version, best[1]) <= 0)) continue;
-    if (cicdfn.git("rev-parse", `${tag}^{commit}`).stdout.trim() === toSha) continue;
-    best = [tag, version];
-  }
-  return best ? best[0] : null;
-}
+def arg(name: str, fallback: str = "") -> str:
+    return os.environ.get(f"usage_{name}", fallback)
 
-/** Conventional Commits of the range, newest first (other commits skipped). */
-function commitsOf(range: string): { commits: Commit[]; total: number } {
-  const out = cicdfn.git("log", range, "--format=%h%x1f%s%x1f%b%x1e");
-  if (out.code !== 0) cicdfn.die(1, `git log failed: ${out.stderr.trim()}`);
-  const raws = out.stdout.split("\x1e").map((raw) => raw.replace(/^\n+|\n+$/g, "")).filter(Boolean);
-  const commits: Commit[] = [];
-  for (const raw of raws) {
-    const [sha, subject = "", body = ""] = raw.split("\x1f");
-    const header = HEADER.exec(subject)?.groups;
-    if (!header) continue;
-    const footer = BREAKING_FOOTER.exec(body)?.groups;
-    commits.push({
-      sha,
-      type: header.type.toLowerCase(),
-      scope: header.scope ?? "",
-      description: header.description,
-      breaking: footer ? footer.note : header.breaking ? header.description : null,
-    });
-  }
-  return { commits, total: raws.length };
-}
 
-const item = (scope: string, text: string, sha: string): string => `- ${scope ? `**${scope}:** ` : ""}${text} (${sha})`;
+def commit_of(ref: str, flag: str) -> str:
+    """Full sha of a ref's commit, or dies (code 2) if the ref is unknown."""
+    out = cicdfn.git("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}")
+    if out.returncode != 0:
+        cicdfn.die(cicdfn.EXIT_USAGE, f"{flag}: unknown git ref: {ref}")
+    return out.stdout.strip()
 
-function render(title: string, date: string, commits: Commit[]): { markdown: string; counts: string[] } {
-  const lines = [`## ${title} (${date})`];
-  const counts: string[] = [];
-  const section = (name: string, items: string[]) => {
-    if (items.length === 0) return;
-    lines.push("", `### ${name}`, ...items);
-    counts.push(`${items.length} ${name.replace("⚠ ", "").toLowerCase()}`);
-  };
-  section(
-    "⚠ Breaking changes",
-    commits.filter((c) => c.breaking !== null).map((c) => item(c.scope, c.breaking!, c.sha)),
-  );
-  for (const [type, name] of SECTIONS) {
-    section(name, commits.filter((c) => c.type === type).map((c) => item(c.scope, c.description, c.sha)));
-  }
-  if (lines.length === 1) lines.push("", "No notable changes.");
-  return { markdown: lines.join("\n") + "\n", counts };
-}
 
-function main(): void {
-  const prefix = arg("tag_prefix", "v");
-  const to = arg("to", "HEAD") || "HEAD";
+def version_of(tag: str, prefix: str) -> tuple[int, int, int] | None:
+    """Version of a <prefix>X.Y.Z tag, None for any other tag."""
+    if not tag.startswith(prefix):
+        return None
+    match = SEMVER.fullmatch(tag[len(prefix) :])
+    return tuple(int(n) for n in match.groups()) if match else None  # type: ignore[return-value]
 
-  cicdfn.requireTool("git", GIT_MIN_VERSION);
-  if (cicdfn.git("rev-parse", "--is-inside-work-tree").code !== 0) {
-    cicdfn.die(cicdfn.EXIT_USAGE, `not a git repository: ${Deno.cwd()}`);
-  }
-  if (cicdfn.git("rev-parse", "--verify", "--quiet", "HEAD").code !== 0) {
-    cicdfn.die(cicdfn.EXIT_USAGE, "the repository has no commit yet");
-  }
-  if (cicdfn.git("rev-parse", "--is-shallow-repository").stdout.trim() === "true") {
-    cicdfn.logWarn("shallow clone: tags and commits may be missing (actions/checkout: fetch-depth: 0)");
-  }
 
-  const toSha = commitOf(to, "--to");
-  let from: string | null = arg("from") || null;
-  if (from) {
-    commitOf(from, "--from");
-  } else {
-    from = previousTag(to, toSha, prefix);
-    if (!from) cicdfn.logInfo(`no ${prefix}X.Y.Z tag before ${to}: whole history`);
-  }
-  const range = from ? `${from}..${to}` : to;
+def previous_tag(to: str, to_sha: str, prefix: str) -> str | None:
+    """Highest version tag merged into `to`, not pointing at `to` itself."""
+    out = cicdfn.git("tag", "--merged", to)
+    if out.returncode != 0:
+        cicdfn.die(1, f"git tag failed: {out.stderr.strip()}")
+    best: tuple[str, tuple[int, int, int]] | None = None
+    for tag in out.stdout.split():
+        version = version_of(tag, prefix)
+        if version is None or (best and version <= best[1]):
+            continue
+        if cicdfn.git("rev-parse", f"{tag}^{{commit}}").stdout.strip() == to_sha:
+            continue
+        best = (tag, version)
+    return best[0] if best else None
 
-  const version = versionOf(to, prefix);
-  const title = arg("title") || (version ? version.join(".") : "Unreleased");
-  const date = cicdfn.git("log", "-1", "--format=%cs", toSha).stdout.trim();
 
-  const { commits, total } = commitsOf(range);
-  const { markdown, counts } = render(title, date, commits);
-  cicdfn.logInfo(`${range}: ${total} commit(s)${counts.length ? ", " + counts.join(", ") : ""}`);
+def commits_of(rev_range: str) -> tuple[list[Commit], int]:
+    """Conventional Commits of the range, newest first (other commits
+    skipped), and the total number of commits."""
+    out = cicdfn.git("log", rev_range, "--format=%h%x1f%s%x1f%b%x1e")
+    if out.returncode != 0:
+        cicdfn.die(1, f"git log failed: {out.stderr.strip()}")
+    raws = [raw.strip("\n") for raw in out.stdout.split("\x1e")]
+    raws = [raw for raw in raws if raw]
+    commits = []
+    for raw in raws:
+        sha, subject, body = (raw.split("\x1f", 2) + ["", ""])[:3]
+        header = HEADER.match(subject)
+        if not header:
+            continue
+        footer = BREAKING_FOOTER.search(body)
+        if footer:
+            breaking = footer["note"]
+        else:
+            breaking = header["description"] if header["breaking"] else None
+        commits.append(Commit(sha, header["type"].lower(), header["scope"] or "", header["description"], breaking))
+    return commits, len(raws)
 
-  const output = arg("output");
-  if (output) {
-    Deno.writeTextFileSync(output, markdown);
-    cicdfn.logInfo(`changelog written to ${output}`);
-  } else {
-    Deno.stdout.writeSync(new TextEncoder().encode(markdown));
-  }
-  cicdfn.logSuccess("git:changelog finished");
-}
 
-main();
+def item(scope: str, text: str, sha: str) -> str:
+    return f"- {f'**{scope}:** ' if scope else ''}{text} ({sha})"
+
+
+def render(title: str, date: str, commits: list[Commit]) -> tuple[str, list[str]]:
+    """Markdown of the changelog, and a count per section for the logs."""
+    lines = [f"## {title} ({date})"]
+    counts: list[str] = []
+
+    def section(name: str, items: list[str]) -> None:
+        if not items:
+            return
+        lines.extend(["", f"### {name}", *items])
+        counts.append(f"{len(items)} {name.replace('⚠ ', '').lower()}")
+
+    section("⚠ Breaking changes", [item(c.scope, c.breaking, c.sha) for c in commits if c.breaking is not None])
+    for kind, name in SECTIONS:
+        section(name, [item(c.scope, c.description, c.sha) for c in commits if c.type == kind])
+    if len(lines) == 1:
+        lines.extend(["", "No notable changes."])
+    return "\n".join(lines) + "\n", counts
+
+
+def main() -> None:
+    prefix = arg("tag_prefix", "v")
+    to = arg("to", "HEAD") or "HEAD"
+
+    cicdfn.require_tool("git", GIT_MIN_VERSION)
+    if cicdfn.git("rev-parse", "--is-inside-work-tree").returncode != 0:
+        cicdfn.die(cicdfn.EXIT_USAGE, f"not a git repository: {os.getcwd()}")
+    if cicdfn.git("rev-parse", "--verify", "--quiet", "HEAD").returncode != 0:
+        cicdfn.die(cicdfn.EXIT_USAGE, "the repository has no commit yet")
+    if cicdfn.git("rev-parse", "--is-shallow-repository").stdout.strip() == "true":
+        cicdfn.log_warn("shallow clone: tags and commits may be missing (actions/checkout: fetch-depth: 0)")
+
+    to_sha = commit_of(to, "--to")
+    start = arg("from") or None
+    if start:
+        commit_of(start, "--from")
+    else:
+        start = previous_tag(to, to_sha, prefix)
+        if not start:
+            cicdfn.log_info(f"no {prefix}X.Y.Z tag before {to}: whole history")
+    rev_range = f"{start}..{to}" if start else to
+
+    version = version_of(to, prefix)
+    title = arg("title") or (".".join(map(str, version)) if version else "Unreleased")
+    date = cicdfn.git("log", "-1", "--format=%cs", to_sha).stdout.strip()
+
+    commits, total = commits_of(rev_range)
+    markdown, counts = render(title, date, commits)
+    cicdfn.log_info(f"{rev_range}: {total} commit(s){', ' + ', '.join(counts) if counts else ''}")
+
+    output = arg("output")
+    if output:
+        Path(output).write_text(markdown, encoding="utf-8")
+        cicdfn.log_info(f"changelog written to {output}")
+    else:
+        sys.stdout.buffer.write(markdown.encode("utf-8"))  # whatever the locale
+    cicdfn.log_success("git:changelog finished")
+
+
+if __name__ == "__main__":
+    main()

@@ -12,7 +12,7 @@ Tasks **check** that the tools they need are present (and recent enough), but **
 |---|---|---|---|
 | `jvm` | `maven:build` | java >= 17, mvn >= 3.9.0 (`./mvnw` as a fallback) | temurin 25, maven 3.10 |
 | `node` | `npm:build` | node >= 22, npm >= 10 | node 24 (with its npm) |
-| `release` | `git:next-version`, `git:changelog` | git >= 2.30; uv + python >= 3.11 (next-version), deno (changelog) | uv 0.13, python 3.14, deno 2 |
+| `release` | `git:next-version`, `git:changelog` | git >= 2.30; uv + python >= 3.11 | uv 0.13, python 3.14 |
 
 A stack is the unit you include; a task's prefix is the tool it drives (`maven:`, `npm:`). Every stack also has a **`<stack>-tools`** task (`jvm-tools`, `node-tools`, `release-tools`) that prints the mise tools it needs (see [below](#stack-tools)).
 
@@ -169,7 +169,7 @@ Each commit since the tag is logged on stderr with the bump it causes, newest fi
 [cicdfn] OK git:next-version 1.2.3 -> 2.0.0
 ```
 
-When `GITHUB_OUTPUT` is set (GitHub Actions), the task also writes `version`, `previous` and `bump` (`major`, `minor`, `patch`, `none` or `initial`) to it. On a shallow clone it warns, since tags and commits may be missing: use `actions/checkout` with `fetch-depth: 0`. The task only reads the repository; it never creates a tag.
+The task also hands `version`, `previous` and `bump` (`major`, `minor`, `patch`, `none` or `initial`) to the next steps or jobs, as [task outputs](#task-outputs): step outputs on GitHub Actions, a `dotenv` report on GitLab CI. On a shallow clone it warns, since tags and commits may be missing: use `actions/checkout` with `fetch-depth: 0`. The task only reads the repository; it never creates a tag.
 
 ```yaml
 - uses: actions/checkout@v4
@@ -177,6 +177,22 @@ When `GITHUB_OUTPUT` is set (GitHub Actions), the task also writes `version`, `p
 - id: version
   run: mise run git:next-version
 - run: echo "next release is ${{ steps.version.outputs.version }}"
+```
+
+```yaml
+# GitLab CI: version, previous and bump become variables of the later jobs
+version:
+  image: ghcr.io/nzuguem/ci-cd-functions/release:latest
+  variables: { GIT_DEPTH: 0 }   # full history, as fetch-depth: 0
+  script:
+    - mise run git:next-version
+  artifacts:
+    reports:
+      dotenv: cicdfn.env
+release:
+  needs: [version]
+  script:
+    - echo "next release is $version"
 ```
 
 This task is written in **Python** (see [Python tasks](#python-tasks)).
@@ -211,7 +227,7 @@ Prints a Markdown changelog of the Conventional Commits in `<from>..<to>`, with 
 - Other types (`chore`, `docs`, `ci`...) are left out of the changelog. They are only counted in the summary logged on stderr.
 - The task never writes to the repository unless `--output` is given (no tag, no commit).
 
-This task is written in **TypeScript** (see [TypeScript tasks](#typescript-tasks)).
+This task is written in **Python** (see [Python tasks](#python-tasks)).
 
 ## Images
 
@@ -237,7 +253,9 @@ jobs:
 
 The tasks are loaded from the image's system config (`/etc/mise/config.toml`), so the project needs no include. If the project's `mise.toml` has its own `task_config.includes`, those override the image's: run with `MISE_IGNORED_CONFIG_PATHS="$PWD/mise.toml"` to use only the image's tasks.
 
-The images work with a non-root user (the mise, uv and deno caches go to `/tmp`). They also contain `git`.
+The images work with a non-root user: the mise state and the mise and uv caches go to `/tmp`. They also contain `git`.
+
+A user id with no home in the image (e.g. `docker run --user 1000:1000`) gets `HOME=/`, which it can't write to, while Maven needs `~/.m2` and npm `~/.npm`. So `maven:build` and `npm:build` check `HOME` first: when it isn't writable, they move it to `<RUNNER_TEMP or TMPDIR>/cicdfn-home-<uid>` and log it (`[cicdfn] HOME (/) is not writable: using /tmp/cicdfn-home-1000`). A writable `HOME`, such as the one GitHub Actions sets in `container:` jobs, is never changed. To keep the Maven repository or the npm cache between jobs, give a `HOME` (or `-Dmaven.repo.local`, `npm_config_cache`) that your CI caches.
 
 ## Task conventions
 
@@ -257,6 +275,20 @@ The images work with a non-root user (the mise, uv and deno caches go to `/tmp`)
 
   Colors are on when stderr is a terminal or `CI=true` (GitHub Actions, GitLab CI), and off when `NO_COLOR` is set. `FORCE_COLOR` forces them on; `CICDFN_COLOR=always|never` overrides everything.
 - On GitHub Actions, warnings and errors are emitted as `::warning::` / `::error::` annotations (uncolored, GitHub renders them).
+- **Languages**: tasks are written in bash or Python, nothing else. `lib/common.sh` and `lib/cicdfn.py` follow the same contract, checked by `tests/contract`.
+
+### Task outputs
+
+A task hands values to the next steps or jobs with `cicdfn_set_output <name> <value>` (bash) or `cicdfn.set_output(name, value)` (Python):
+
+| Where | Written to |
+|---|---|
+| `GITHUB_OUTPUT` set (GitHub Actions) | appended to it: `steps.<id>.outputs.<name>` |
+| `GITLAB_CI=true` (GitLab CI) | appended to `cicdfn.env` in the working directory, to declare as `artifacts:reports:dotenv` |
+| `CICDFN_DOTENV=<file>` (any CI, or locally) | appended to that file instead of `cicdfn.env` |
+| anywhere else | nothing |
+
+The dotenv file follows GitLab's rules: one `name=value` per line, no quoting. An empty value is left out of it (the variable is then unset in the later jobs). A multiline value is written nowhere, with a warning. Outputs never replace stdout: a task still prints its result there.
 
 ### Python tasks
 
@@ -278,30 +310,12 @@ A task can also be a Python script, started by [uv](https://docs.astral.sh/uv/) 
 - `--offline --no-python-downloads` keep the golden rule: uv installs nothing, uses the `python` found in `PATH`, and refuses one older than `requires-python`. So Python tasks use the **standard library only**.
 - Limit: if `uv` itself is missing, the shebang fails with code `127` (`env: uv: No such file or directory`), not with the usual code `3`.
 
-### TypeScript tasks
-
-A task can also be TypeScript, run by [Deno](https://deno.com). Node can't run TypeScript from a file without the `.ts` extension, but `deno run --ext=ts` can:
-
-```ts
-#!/usr/bin/env -S deno run --ext=ts --quiet --no-config --no-lock --no-remote --no-npm --no-prompt --allow-run=git --allow-env --allow-read --allow-write
-//MISE description="..."
-//MISE dir="{{cwd}}"
-//USAGE flag "--my-flag <value>" default="..."
-import * as cicdfn from "../../../lib/cicdfn.ts";
-```
-
-- `#` is not a TypeScript comment, so the headers are written `//MISE` / `//USAGE` (mise reads both styles). Flags arrive as `usage_*` environment variables (`Deno.env.get("usage_my_flag")`).
-- `lib/cicdfn.ts` is the TypeScript port of `lib/cicdfn.py`: logs, colors, annotations, exit codes, `requireTool()`, `git()`.
-- `--no-remote --no-npm` keep the golden rule: nothing is downloaded, so only Deno's built-in APIs and local imports are allowed. `--no-config --no-lock` stop the task from reading the consumer project's `deno.json` or lockfile. The `--allow-*` flags limit what the task may do. Give it only what it needs.
-- Limit: as with uv, if `deno` is missing, the shebang fails with code `127`.
-
 ## Layout
 
 ```
-lib/common.sh               shared helpers (cicdfn_log_*, cicdfn_run, cicdfn_require_tool, cicdfn_ca_files)
+lib/common.sh               shared helpers (cicdfn_log_*, cicdfn_run, cicdfn_require_tool, cicdfn_set_output, cicdfn_ensure_home, cicdfn_ca_files)
 lib/<stack>.sh              helpers of one stack (jvm.sh: truststore, node.sh: CA bundle)
 lib/cicdfn.py               Python port of common.sh, for the Python tasks
-lib/cicdfn.ts               TypeScript port, for the Deno tasks
 stacks/<stack>/<ns>/<task>  executable task files -> <ns>:<task>
 stacks/<stack>/<stack>-tools  prints the stack's mise tools (same script in every stack)
 images/Dockerfile           single Dockerfile for stack and golden images
@@ -311,20 +325,23 @@ images/<stack>/             everything about one domain's image:
 images/assemble.sh          selects the stacks and generates the image's mise config
 images/verify.sh            checks an image: tasks, tools, smoke tests
 tests/                      bats tests (stubbed tools, isolated PATH)
+tests/contract/             same scenarios against common.sh and cicdfn.py
 examples/consumer/          sample consumer project (GitHub Actions, GitLab CI, Dagger Java module)
 ```
 
 ## Development
 
 ```sh
-mise install      # shellcheck, shfmt, bats, uv, python, ruff, deno
+mise install      # shellcheck, shfmt, bats, uv, python, ruff
 mise run lint
 mise run test
 mise run image:build jvm        # -> ci-cd-functions/jvm:dev
 mise run image:verify golden    # build + check -> ci-cd-functions/golden:dev
 ```
 
-Adding a task: create an executable file in `stacks/<stack>/<ns>/` with `#MISE` / `#USAGE` headers, source `lib/common.sh`, call `cicdfn_require_tool <tool> <min>`, then add bats tests. For a Python task, use the uv shebang above, `import cicdfn` and `cicdfn.require_tool(...)`; `mise run lint` checks it with ruff. For a TypeScript task, use the deno shebang above and `import * as cicdfn from "../../../lib/cicdfn.ts"`; `mise run lint` runs `deno lint`, `deno fmt --check` and `deno check` on it. Remember the executable bit in git (`git add --chmod=+x`).
+Adding a task: create an executable file in `stacks/<stack>/<ns>/` with `#MISE` / `#USAGE` headers, source `lib/common.sh`, call `cicdfn_require_tool <tool> <min>`, then add bats tests. For a Python task, use the uv shebang above, `import cicdfn` and `cicdfn.require_tool(...)`; `mise run lint` checks it with ruff. Remember the executable bit in git (`git add --chmod=+x`).
+
+Changing the library: make the same change in `lib/common.sh` and `lib/cicdfn.py`, and cover it in `tests/contract/lib_contract.bats` (through `helpers/task.bash` and `helpers/task.py`).
 
 Adding a stack: create `stacks/<stack>/`, `images/<stack>/mise.toml` with its tools, and `stacks/<stack>/<stack>-tools` (a copy of an existing one, executable). Tests check that both exist. Add one `images/<stack>/<element>.smoke.sh` per tool or task family. `image:verify` runs each smoke test in its own empty folder. The golden image picks it up automatically.
 
@@ -337,7 +354,7 @@ Validated (mise 2026.11.15 locally, 2026.12.0 in the images):
 - **Working directory**: `#MISE dir="{{cwd}}"` makes the remote task run in the consumer project (checked with [`examples/consumer`](examples/consumer): `mise run maven:build` produces its jar).
 - **Image config**: mise merges `[tools]` across `/etc/mise/conf.d/*.toml` but not `task_config.includes` (the last file wins), hence the single generated `/etc/mise/config.toml`.
 - **Project includes in an image**: `MISE_IGNORED_CONFIG_PATHS="$PWD/mise.toml"` makes only the image's tasks load.
-- **Non-root**: the images work with `--user 1000:1000`.
+- **Non-root**: the images work with `--user 1000:1000`, with or without a writable `HOME` (see [Images](#images)).
 
 Still open:
 

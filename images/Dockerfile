@@ -32,13 +32,14 @@ RUN apt-get update \
 
 COPY --from=mise /usr/local/bin/mise /usr/local/bin/mise
 
-# Tools live in a fixed, world-readable location; the caches (mise, uv for the
-# Python tasks, deno for the TypeScript tasks) go to /tmp so the image also
-# works when the CI runs it with a non-root user.
+# Tools live in a fixed, world-readable location; the mise state and the
+# caches (mise, uv for the Python tasks) go to /tmp so the image also works
+# when the CI runs it with a non-root user. HOME is left alone: the Maven and
+# npm tasks move it to the temp dir themselves when it isn't writable.
 ENV MISE_DATA_DIR=/opt/mise/data \
     MISE_CACHE_DIR=/tmp/mise-cache \
+    MISE_STATE_DIR=/tmp/mise-state \
     UV_CACHE_DIR=/tmp/uv-cache \
-    DENO_DIR=/tmp/deno-cache \
     PATH=/opt/mise/data/shims:$PATH
 
 COPY --from=assemble /out/ /

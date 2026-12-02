@@ -1,6 +1,8 @@
 #!/usr/bin/env bats
 # Tests for npm:build
 
+bats_require_minimum_version 1.5.0
+
 load helpers/sandbox
 
 setup() {
@@ -140,4 +142,12 @@ pem() {
   [ "$status" -eq 2 ]
   [[ "$output" == *"CA certificate not found: nope.pem"* ]]
   [ -z "$(calls)" ]
+}
+
+@test "a HOME that is not writable (non-root container) moves to the temp dir" {
+  mkdir -p ro
+  /bin/chmod 555 ro
+  run --separate-stderr env HOME="$PWD/ro" "$STACK/npm/build"
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"HOME ($PWD/ro) is not writable: using $TMPDIR/cicdfn-home-"* ]]
 }

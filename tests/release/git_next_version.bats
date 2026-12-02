@@ -9,7 +9,7 @@ setup() {
   TASK="$REPO_ROOT/stacks/release/git/next-version"
 
   unset CICDFN_COLOR NO_COLOR FORCE_COLOR CI GITHUB_ACTIONS GITHUB_OUTPUT \
-    usage_tag_prefix usage_initial
+    GITLAB_CI CICDFN_DOTENV usage_tag_prefix usage_initial
   # No user/system git config, a fixed identity
   export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
   export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.com
@@ -114,6 +114,20 @@ next() { "$TASK" 2>/dev/null; }
   [ "$output" = "0.4.0" ]
   [[ "$stderr" == *"[cicdfn] OK git:next-version 0.3.0 -> 0.4.0"* ]]
   [ "$(cat "$GITHUB_OUTPUT")" = $'version=0.4.0\nprevious=0.3.0\nbump=minor' ]
+}
+
+@test "GitLab CI: version, previous and bump in the cicdfn.env dotenv report" {
+  export GITLAB_CI=true
+  run --separate-stderr "$TASK"
+  [ "$output" = "0.1.0" ]
+  # No previous version: left out (no empty value in a dotenv file)
+  [ "$(cat cicdfn.env)" = $'version=0.1.0\nbump=initial' ]
+
+  rm cicdfn.env
+  git tag v0.3.0
+  commit "fix: x"
+  run --separate-stderr "$TASK"
+  [ "$(cat cicdfn.env)" = $'version=0.3.1\nprevious=0.3.0\nbump=patch' ]
 }
 
 @test "outside a git repository: code 2" {

@@ -112,6 +112,57 @@ def run(*cmd: str) -> None:
         sys.exit(status)
 
 
+# --- Task outputs ------------------------------------------------------------
+def _dotenv_file() -> str:
+    """Path of the dotenv file, empty when none is wanted."""
+    if os.environ.get("CICDFN_DOTENV"):
+        return os.environ["CICDFN_DOTENV"]
+    if os.environ.get("GITLAB_CI") == "true":
+        return "cicdfn.env"
+    return ""
+
+
+def set_output(name: str, value: str) -> None:
+    """Hands a value to the next steps/jobs of the CI, as cicdfn_set_output:
+    GITHUB_OUTPUT (GitHub Actions) and a dotenv file (CICDFN_DOTENV, or
+    cicdfn.env on GitLab CI). Empty values are left out of the dotenv file."""
+    if "\n" in value:
+        log_warn(f"output {name} not written: multiline values are not supported")
+        return
+    targets = [os.environ.get("GITHUB_OUTPUT", "")]
+    if value:
+        targets.append(_dotenv_file())
+    for path in filter(None, targets):
+        with open(path, "a", encoding="utf-8") as out:
+            out.write(f"{name}={value}\n")
+
+
+# --- Home folder -------------------------------------------------------------
+def ensure_home() -> None:
+    """Makes sure HOME is a writable folder, as cicdfn_ensure_home: otherwise
+    HOME moves to <RUNNER_TEMP or TMPDIR>/cicdfn-home-<uid>."""
+    current = os.environ.get("HOME", "")
+    if current and os.path.isdir(current) and os.access(current, os.W_OK):
+        return
+    home = os.path.join(
+        os.environ.get("RUNNER_TEMP") or os.environ.get("TMPDIR") or "/tmp", f"cicdfn-home-{os.getuid()}"
+    )
+    try:
+        os.makedirs(home, exist_ok=True)
+    except OSError:
+        pass
+    if not os.access(home, os.W_OK):
+        die(1, f"HOME ({current or 'unset'}) is not writable, and neither is {home}: set HOME to a writable folder")
+    log_info(f"HOME ({current or 'unset'}) is not writable: using {home}")
+    os.environ["HOME"] = home
+
+
+# --- Git ---------------------------------------------------------------------
+def git(*args: str) -> subprocess.CompletedProcess[str]:
+    """Runs git and captures its output (never fails by itself)."""
+    return subprocess.run(["git", *args], capture_output=True, text=True, check=False)
+
+
 # --- Versions ----------------------------------------------------------------
 _ANSI = re.compile(r"\033\[[0-9;]*[A-Za-z]")
 _VERSION = re.compile(r"[0-9]+(?:\.[0-9]+)*")

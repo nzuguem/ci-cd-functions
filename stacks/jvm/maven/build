@@ -26,6 +26,8 @@ goals="${usage_goals:-package}"
 [[ -f "$pom" ]] || cicdfn_die "$CICDFN_EXIT_USAGE" "pom file not found: $pom"
 
 cicdfn_require_tool java "$JAVA_MIN_VERSION"
+# Maven (~/.m2) needs a writable HOME (non-root containers often lack one)
+cicdfn_ensure_home
 
 # The installed mvn wins: no download needed (e.g. in the images, or behind a
 # proxy the wrapper can't use). ./mvnw is only a fallback.
