@@ -36,7 +36,11 @@ if cicdfn_tool_ok mvn "$MAVEN_MIN_VERSION"; then
   fi
 elif [[ -x ./mvnw ]]; then
   mvn=./mvnw
-  cicdfn_log_info "mvn not available (or too old): using ./mvnw"
+  if [[ "$CICDFN_TOOL_STATUS" == "missing" ]]; then
+    cicdfn_log_info "mvn not found in PATH: using ./mvnw"
+  else
+    cicdfn_log_info "mvn $CICDFN_TOOL_FOUND is older than $MAVEN_MIN_VERSION: using ./mvnw"
+  fi
 else
   cicdfn_require_tool mvn "$MAVEN_MIN_VERSION"
 fi

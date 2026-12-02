@@ -39,7 +39,7 @@ setup() {
   run "$STACK/maven/build"
   [ "$status" -eq 0 ]
   [ "$(calls)" = "mvnw --batch-mode --no-transfer-progress --file pom.xml package" ]
-  [[ "$output" == *"mvn not available (or too old): using ./mvnw"* ]]
+  [[ "$output" == *"mvn not found in PATH: using ./mvnw"* ]]
 }
 
 @test "falls back to ./mvnw when mvn is too old" {
@@ -49,6 +49,7 @@ setup() {
   run "$STACK/maven/build"
   [ "$status" -eq 0 ]
   [ "$(calls)" = "mvnw --batch-mode --no-transfer-progress --file pom.xml package" ]
+  [[ "$output" == *"mvn 3.8.8 is older than 3.9.0: using ./mvnw"* ]]
 }
 
 @test "no ./mvnw log line when the project has no wrapper" {
@@ -171,4 +172,14 @@ setup() {
   [[ "$output" != *hunter2* ]]
   [[ "$output" == *"appending to MAVEN_OPTS"* ]]
   [[ "$output" == *"appending to MAVEN_ARGS"* ]]
+}
+
+@test "a colored mvn --version is read correctly (MAVEN_ARGS=-Dstyle.color=always)" {
+  stub_java 21
+  stub_mvn_color 3.10.2
+  stub_tool mvnw "Apache Maven 3.9.6" "$BATS_TEST_TMPDIR/mvnw"
+  run "$STACK/maven/build"
+  [ "$status" -eq 0 ]
+  [ "$(calls)" = "mvn --batch-mode --no-transfer-progress --file pom.xml package" ]
+  [[ "$output" == *"using mvn 3.10.2 from PATH (./mvnw ignored)"* ]]
 }

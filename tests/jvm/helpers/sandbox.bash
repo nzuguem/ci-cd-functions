@@ -80,6 +80,9 @@ STUB
   /bin/chmod +x "$STUB_BIN/java"
 }
 stub_mvn() { stub_tool mvn "Apache Maven $1 (abcdef)"; }
+# stub_mvn_color <version>: mvn whose --version is colored, like with
+# MAVEN_ARGS=-Dstyle.color=always
+stub_mvn_color() { stub_tool mvn $'\033[1mApache Maven '"$1"$' (abcdef)\033[0m'; }
 
 calls() { /bin/cat "$CALLS"; }
 

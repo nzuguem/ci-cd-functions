@@ -106,7 +106,12 @@ cicdfn_tool_version() {
     java) raw="$(java -version 2>&1)" ;; # works on every JDK, including 8
     *) raw="$("$1" --version 2>/dev/null)" ;;
   esac
-  printf '%s\n' "$raw" | grep -oE '[0-9]+(\.[0-9]+)*' | head -n 1
+  # Strip ANSI escape codes first: colored output (e.g. Maven with
+  # -Dstyle.color=always) starts with ESC[1m, whose "1" would be read as
+  # the version.
+  printf '%s\n' "$raw" |
+    awk '{ gsub(/\033\[[0-9;]*[A-Za-z]/, ""); print }' |
+    grep -oE '[0-9]+(\.[0-9]+)*' | head -n 1
 }
 
 # cicdfn_version_ge <a> <b>: true if a >= b (numeric x.y.z comparison)

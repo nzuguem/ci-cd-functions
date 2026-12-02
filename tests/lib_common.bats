@@ -51,3 +51,13 @@ setup() {
   [ "$status" -eq 1 ]
   [ -z "$output" ]
 }
+
+@test "cicdfn_tool_version ignores ANSI color codes" {
+  bin="$BATS_TEST_TMPDIR/bin"
+  mkdir -p "$bin"
+  printf '#!/usr/bin/env bash\nprintf "\\033[1mApache Maven 3.10.2 (abc)\\033[0m\\n"\n' >"$bin/colormvn"
+  chmod +x "$bin/colormvn"
+  PATH="$bin:$PATH"
+  [[ "$(colormvn --version)" == $'\033[1m'* ]]
+  [ "$(cicdfn_tool_version colormvn)" = "3.10.2" ]
+}
