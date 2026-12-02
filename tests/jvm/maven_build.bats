@@ -152,7 +152,8 @@ setup() {
   stub_mvn 3.9.6
   mkdir -p ro tmp
   /bin/chmod 555 ro
-  run --separate-stderr env HOME="$PWD/ro" TMPDIR="$PWD/tmp" "$STACK/maven/build"
+  # RUNNER_TEMP wins over TMPDIR, and GitHub Actions sets it
+  run --separate-stderr env HOME="$PWD/ro" RUNNER_TEMP="$PWD/tmp" "$STACK/maven/build"
   [ "$status" -eq 0 ]
   [[ "$stderr" == *"HOME ($PWD/ro) is not writable: using $PWD/tmp/cicdfn-home-"* ]]
 }
