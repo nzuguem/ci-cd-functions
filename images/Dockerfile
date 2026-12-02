@@ -48,7 +48,7 @@ RUN mise install --yes \
 
 LABEL org.opencontainers.image.title="ci-cd-functions" \
       org.opencontainers.image.description="mise tasks and tools of the ci-cd-functions stacks: ${STACKS}" \
-      org.opencontainers.image.source="https://github.com/<org>/ci-cd-functions" \
+      org.opencontainers.image.source="https://github.com/nzuguem/ci-cd-functions" \
       dev.cicdfn.stacks="${STACKS}"
 
 WORKDIR /workspace

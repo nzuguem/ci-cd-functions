@@ -26,7 +26,7 @@ experimental = true            # git includes are experimental
 [task_config]
 includes = [
   "mise-tasks",                # includes replaces the default folders
-  "git::https://github.com/<org>/ci-cd-functions.git//stacks/jvm?ref=v0.1.0",
+  "git::https://github.com/nzuguem/ci-cd-functions.git//stacks/jvm?ref=v0.1.0",
 ]
 ```
 
@@ -54,8 +54,8 @@ Maven always runs with `--batch-mode --no-transfer-progress`. If the project has
 
 | Image | Content |
 |---|---|
-| `ghcr.io/<org>/ci-cd-functions/<stack>` | mise + tools + tasks of one stack (e.g. `jvm`) |
-| `ghcr.io/<org>/ci-cd-functions/golden` | mise + tools + tasks of **every** stack |
+| `ghcr.io/nzuguem/ci-cd-functions/<stack>` | mise + tools + tasks of one stack (e.g. `jvm`) |
+| `ghcr.io/nzuguem/ci-cd-functions/golden` | mise + tools + tasks of **every** stack |
 
 All images are built from the same [`images/Dockerfile`](images/Dockerfile); the `STACKS` build arg picks the stacks (`jvm`, `"jvm node"`, or `all` for golden). Only the selected stacks are copied in. Tools are installed by mise **at build time** (versions in `images/<stack>/mise.toml`), and installing at run time is disabled.
 
@@ -64,7 +64,7 @@ All images are built from the same [`images/Dockerfile`](images/Dockerfile); the
 jobs:
   build:
     runs-on: ubuntu-latest
-    container: ghcr.io/<org>/ci-cd-functions/jvm:0.1.0
+    container: ghcr.io/nzuguem/ci-cd-functions/jvm:0.1.0
     steps:
       - uses: actions/checkout@v4
       - run: mise run maven:build

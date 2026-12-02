@@ -10,7 +10,7 @@ experimental = true
 includes = [
   # includes replaces the default folders: keep the local tasks
   "mise-tasks",
-  "git::https://github.com/<org>/ci-cd-functions.git//stacks/jvm?ref=main",
+  "git::https://github.com/nzuguem/ci-cd-functions.git//stacks/jvm?ref=main",
 ]
 
 # Tools are the project's choice (mise, CI runner, image...).
