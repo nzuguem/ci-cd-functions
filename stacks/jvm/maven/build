@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+#MISE description="Build a Maven project (uses ./mvnw when present)"
+#MISE dir="{{cwd}}"
+#USAGE flag "-f --file <pom>" help="Path to the pom.xml" default="pom.xml"
+#USAGE flag "-g --goals <goals>" help="Maven goals/phases to run" default="package"
+#USAGE flag "-P --profiles <profiles>" help="Comma-separated Maven profiles to activate"
+#USAGE flag "--skip-tests" help="Skip tests (-DskipTests)"
+#USAGE flag "--dry-run" help="Print the command without running it"
+set -euo pipefail
+
+# shellcheck source=../../../lib/common.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)/lib/common.sh"
+
+readonly JAVA_MIN_VERSION="17"
+readonly MAVEN_MIN_VERSION="3.9.0"
+
+pom="${usage_file:-pom.xml}"
+goals="${usage_goals:-package}"
+
+[[ -f "$pom" ]] || cicdfn_die "$CICDFN_EXIT_USAGE" "pom file not found: $pom"
+
+cicdfn_require_tool java "$JAVA_MIN_VERSION"
+
+# The project's Maven wrapper wins: it pins its own Maven version.
+if [[ -x ./mvnw ]]; then
+  mvn=./mvnw
+else
+  cicdfn_require_tool mvn "$MAVEN_MIN_VERSION"
+  mvn=mvn
+fi
+
+args=(--batch-mode --no-transfer-progress --file "$pom")
+if [[ -n "${usage_profiles:-}" ]]; then
+  args+=(--activate-profiles "$usage_profiles")
+fi
+if cicdfn_is_true "${usage_skip_tests:-false}"; then
+  args+=(-DskipTests)
+fi
+# Goals are space-separated on purpose (e.g. --goals "clean verify")
+# shellcheck disable=SC2206
+args+=($goals)
+
+cicdfn_log_info "building $pom with $mvn"
+cicdfn_run "$mvn" "${args[@]}"
+cicdfn_log_success "maven:build finished"

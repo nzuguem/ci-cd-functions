@@ -1,0 +1,20 @@
+# Example project consuming ci-cd-functions.
+# Git task includes are experimental in mise: pin a recent mise version
+# and an immutable tag (or SHA) of ci-cd-functions.
+min_version = "2026.7.7"
+
+[settings]
+experimental = true
+
+[task_config]
+includes = [
+  # includes replaces the default folders: keep the local tasks
+  "mise-tasks",
+  "git::https://github.com/<org>/ci-cd-functions.git//stacks/jvm?ref=main",
+]
+
+# Tools are the project's choice (mise, CI runner, image...).
+# ci-cd-functions only checks that they are present and recent enough.
+[tools]
+java = "temurin-21"
+maven = "3.9"

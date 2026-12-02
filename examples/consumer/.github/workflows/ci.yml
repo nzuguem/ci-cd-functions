@@ -1,0 +1,24 @@
+name: ci
+on: [push, pull_request]
+
+jobs:
+  # Option 1: tools installed by mise from the project's mise.toml,
+  # tasks included through git
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jdx/mise-action@v2 # installs java + maven from mise.toml
+      - run: mise run maven:build --goals verify
+
+  # Option 2: stack image (tools + tasks already inside).
+  # ci-cd-functions/golden works too (every stack).
+  build-in-image:
+    runs-on: ubuntu-latest
+    container: ghcr.io/<org>/ci-cd-functions/jvm:0.1.0
+    steps:
+      - uses: actions/checkout@v4
+      # The project's mise.toml has its own git includes: ignore it so only
+      # the image's tasks and tools are used. ($PWD, not github.workspace,
+      # which is the host path in container jobs.)
+      - run: MISE_IGNORED_CONFIG_PATHS="$PWD/mise.toml" mise run maven:build --goals verify

@@ -1,0 +1,135 @@
+# ci-cd-functions
+
+Ready-to-use [mise](https://mise.jdx.dev) tasks, grouped into **stacks**, that behave the same locally and in any CI.
+
+Tasks **check** that the tools they need are present (and recent enough), but **never install** them. Each stack also has a Docker image holding its tools and tasks, and a **golden** image holds every stack.
+
+> Status: POC. A single stack (`jvm`) with a single task (`maven:build`).
+
+## Stacks
+
+| Stack | Tasks | Checked tools | Image tools |
+|---|---|---|---|
+| `jvm` | `maven:build` | java >= 17, mvn >= 3.9.0 (skipped when `./mvnw` exists) | temurin 21, maven 3.9 |
+
+A stack is the unit you include; a task's prefix is the tool it drives (`maven:`).
+
+## Usage in a project
+
+```toml
+# project mise.toml
+min_version = "2026.7.7"
+
+[settings]
+experimental = true            # git includes are experimental
+
+[task_config]
+includes = [
+  "mise-tasks",                # includes replaces the default folders
+  "git::https://github.com/<org>/ci-cd-functions.git//stacks/jvm?ref=v0.1.0",
+]
+```
+
+```sh
+mise run maven:build                                  # mvn -B package
+mise run maven:build --goals "clean verify" -P ci
+mise run maven:build --skip-tests --dry-run
+```
+
+Always pin a **tag or SHA**, never a branch. A full example is in [`examples/consumer`](examples/consumer).
+
+### `maven:build`
+
+| Flag | Default | Effect |
+|---|---|---|
+| `-f, --file <pom>` | `pom.xml` | `--file` passed to Maven |
+| `-g, --goals <goals>` | `package` | Space-separated goals/phases |
+| `-P, --profiles <list>` | | `--activate-profiles` |
+| `--skip-tests` | | `-DskipTests` |
+| `--dry-run` | | Print the command only |
+
+Maven always runs with `--batch-mode --no-transfer-progress`. If the project has an executable `./mvnw`, it is used instead of `mvn`.
+
+## Images
+
+| Image | Content |
+|---|---|
+| `ghcr.io/<org>/ci-cd-functions/<stack>` | mise + tools + tasks of one stack (e.g. `jvm`) |
+| `ghcr.io/<org>/ci-cd-functions/golden` | mise + tools + tasks of **every** stack |
+
+All images are built from the same [`images/Dockerfile`](images/Dockerfile); the `STACKS` build arg picks the stacks (`jvm`, `"jvm node"`, or `all` for golden). Only the selected stacks are copied in. Tools are installed by mise **at build time** (versions in `images/<stack>/mise.toml`), and installing at run time is disabled.
+
+```yaml
+# GitHub Actions
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: ghcr.io/<org>/ci-cd-functions/jvm:0.1.0
+    steps:
+      - uses: actions/checkout@v4
+      - run: mise run maven:build
+```
+
+The tasks are loaded from the image's system config (`/etc/mise/config.toml`), so the project needs no include. If the project's `mise.toml` has its own `task_config.includes`, those override the image's: run with `MISE_IGNORED_CONFIG_PATHS="$PWD/mise.toml"` to use only the image's tasks.
+
+The images work with a non-root user (the mise cache goes to `/tmp`). They also contain `git`.
+
+## Task conventions
+
+- **Exit codes**: `0` success, `1` error from the called tool, `2` invalid argument, `3` tool missing or too old.
+- **Environment**: `CICDFN_DRY_RUN=true` is equivalent to `--dry-run`.
+- **Shell namespace**: every function and variable of the library is prefixed with `cicdfn_` / `CICDFN_`.
+- **Portability**: bash >= 3.2 (macOS), LF line endings. Tasks run in the directory `mise run` was started from.
+- **Console output** (stderr), colored by level:
+
+  | Function | Color | Example |
+  |---|---|---|
+  | `cicdfn_log_info` | blue `[cicdfn]` prefix | `[cicdfn] building pom.xml with mvn` |
+  | `cicdfn_run` (command) | dimmed | `+ mvn --batch-mode ... package` |
+  | `cicdfn_log_success` | green | `[cicdfn] OK maven:build finished` |
+  | `cicdfn_log_warn` | yellow | `[cicdfn] WARN unable to read the mvn version` |
+  | `cicdfn_log_error` | red | `[cicdfn] ERROR java >= 17 is required ...` |
+
+  Colors are on when stderr is a terminal or `CI=true` (GitHub Actions, GitLab CI), and off when `NO_COLOR` is set. `FORCE_COLOR` forces them on; `CICDFN_COLOR=always|never` overrides everything.
+- On GitHub Actions, warnings and errors are emitted as `::warning::` / `::error::` annotations (uncolored, GitHub renders them).
+
+## Layout
+
+```
+lib/common.sh               shared helpers (cicdfn_log_*, cicdfn_run, cicdfn_require_tool)
+stacks/<stack>/<ns>/<task>  executable task files -> <ns>:<task>
+images/Dockerfile           single Dockerfile for stack and golden images
+images/<stack>/             everything about one domain's image:
+  mise.toml                   tools installed in the image (mise [tools])
+  <element>.smoke.sh          one smoke test per element (e.g. java, maven)
+images/assemble.sh          selects the stacks and generates the image's mise config
+images/verify.sh            checks an image: tasks, tools, smoke tests
+tests/                      bats tests (stubbed tools, isolated PATH)
+examples/consumer/          sample consumer project
+```
+
+## Development
+
+```sh
+mise install      # shellcheck, shfmt, bats
+mise run lint
+mise run test
+mise run image:build jvm        # -> ci-cd-functions/jvm:dev
+mise run image:verify golden    # build + check -> ci-cd-functions/golden:dev
+```
+
+Adding a task: create an executable file in `stacks/<stack>/<ns>/` with `#MISE` / `#USAGE` headers, source `lib/common.sh`, call `cicdfn_require_tool <tool> <min>`, then add bats tests. Remember the executable bit in git (`git add --chmod=+x`).
+
+Adding a stack: create `stacks/<stack>/` and `images/<stack>/mise.toml` with its tools (required, a test checks it), plus one `images/<stack>/<element>.smoke.sh` per tool or task family. `image:verify` runs each smoke test in its own empty folder. The golden image picks it up automatically.
+
+## To validate during the POC
+
+1. **Naming**: including `//stacks/jvm` exposes `maven:build` (sub-folder -> `:`).
+2. **Shared lib**: tasks find `lib/common.sh` from the git checkout cached by mise (path relative to `BASH_SOURCE`).
+3. **Working directory**: `#MISE dir="{{cwd}}"` makes remote tasks run in the consumer project.
+4. **Minimum mise version** to require on the consumer side.
+5. **Image size**: about 770 MB uncompressed for `jvm` (JDK 350 MB, mise binary 170 MB, Debian + git 220 MB). Possible savings: a JRE-less slim JDK, no git, a smaller base.
+
+## License
+
+[MIT](LICENSE)

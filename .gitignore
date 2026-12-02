@@ -1,0 +1,25 @@
+# IDEs
+.idea/
+.vscode/
+*.iml
+
+# OS
+.DS_Store
+Thumbs.db
+
+# mise: personal overrides, never shared
+mise.local.toml
+.mise.local.toml
+mise.*.local.toml
+
+# Maven build output (examples, smoke tests run locally)
+target/
+
+# Environment / secrets
+.env
+.env.*
+
+# Logs and temporary files
+*.log
+*.tmp
+*.swp

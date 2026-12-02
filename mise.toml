@@ -1,0 +1,47 @@
+# Development config of the ci-cd-functions repo.
+# (Consumer projects do not use this file.)
+
+[tools]
+shellcheck = "0.10"
+shfmt = "3"
+bats = "1"
+
+[task_config]
+# Dogfooding: the stack tasks are usable in this repo too.
+# Note: includes replaces the default task folders (mise-tasks, ...).
+includes = ["stacks/jvm"]
+
+[tasks.lint]
+description = "Static analysis (shellcheck) and formatting check (shfmt)"
+run = [
+  "shellcheck -x lib/common.sh stacks/*/*/* images/*.sh images/*/*.sh tests/*/helpers/*.bash",
+  "shfmt --diff --indent 2 --case-indent lib stacks images",
+]
+
+[tasks.fmt]
+description = "Format shell scripts"
+run = "shfmt --write --indent 2 --case-indent lib stacks images"
+
+[tasks.test]
+description = "Task unit tests (bats, stubbed tools)"
+run = "bats --recursive tests"
+
+# Images: one per stack (ci-cd-functions/<stack>) or the golden image with
+# every stack (ci-cd-functions/golden).
+[tasks."image:build"]
+description = "Build the image of a stack, or the golden image (all stacks)"
+usage = 'arg "<image>" help="Stack name, or golden for every stack" default="golden"'
+run = """
+image="{{usage.image}}"
+stacks="$image"
+if [ "$image" = golden ]; then stacks=all; fi
+docker build -f images/Dockerfile --build-arg STACKS="$stacks" -t "ci-cd-functions/$image:dev" .
+"""
+
+[tasks."image:verify"]
+description = "Build then check the content of an image (tasks, tools, smoke tests)"
+usage = 'arg "<image>" help="Stack name, or golden for every stack" default="golden"'
+run = """
+mise run image:build {{usage.image}}
+docker run --rm -v "$PWD/images:/cicdfn-images:ro" "ci-cd-functions/{{usage.image}}:dev" bash /cicdfn-images/verify.sh
+"""
