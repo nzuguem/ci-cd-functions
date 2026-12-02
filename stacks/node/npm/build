@@ -8,8 +8,8 @@
 #USAGE }
 #USAGE flag "--install-args-append <args>" help="Space-separated options appended to npm ci / npm install, use = (e.g. --install-args-append=--legacy-peer-deps)"
 #USAGE flag "--script-args <args>" help="Space-separated arguments passed to the script after --, use = (e.g. --script-args='--mode production')"
-#USAGE flag "--ca-certs <paths>" help="CA certificate files or folders (PEM/DER), space-separated, trusted through NODE_EXTRA_CA_CERTS (default: CICDFN_CA_CERTS)"
-#USAGE flag "--dry-run" help="Print the commands without running them"
+#USAGE flag "--ca-certs <paths>" help="CA certificate files or folders (PEM/DER), space-separated, trusted through NODE_EXTRA_CA_CERTS" env="CICDFN_CA_CERTS"
+#USAGE flag "--dry-run" help="Print the commands without running them" env="CICDFN_DRY_RUN"
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
@@ -55,7 +55,7 @@ cicdfn_ensure_home
 
 # User-provided CAs: gathered in a temporary PEM bundle that node (and so
 # npm) loads on top of its own CAs.
-ca_certs="${usage_ca_certs:-${CICDFN_CA_CERTS:-}}"
+ca_certs="${usage_ca_certs:-}"
 if [[ -n "$ca_certs" ]]; then
   # Space-separated list of files or folders, on purpose
   # shellcheck disable=SC2086

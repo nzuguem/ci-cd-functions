@@ -92,11 +92,12 @@ both() {
   both run false
   [ "$status" -eq 1 ]
 
-  CICDFN_DRY_RUN=true both run echo hi
-  [ -z "$output" ]
-  [ "$stderr" = $'+ echo hi\n[cicdfn] dry-run: command not executed' ]
   usage_dry_run=true both run echo hi
   [ -z "$output" ]
+  [ "$stderr" = $'+ echo hi\n[cicdfn] dry-run: command not executed' ]
+  # CICDFN_DRY_RUN is the env= of the --dry-run flags: mise reads it, not the library
+  CICDFN_DRY_RUN=true both run echo hi
+  [ "$output" = "hi" ]
 }
 
 @test "output: nothing outside a CI" {

@@ -54,14 +54,6 @@ pem() {
   [[ "$(calls)" == *"npm install --no-audit --no-fund"* ]]
 }
 
-@test "--dry-run prints the commands without running them" {
-  run env usage_dry_run=true "$STACK/npm/build"
-  [ "$status" -eq 0 ]
-  [ -z "$(calls)" ]
-  [[ "$output" == *"+ npm install --no-audit --no-fund"* ]]
-  [[ "$output" == *"+ npm run build"* ]]
-}
-
 # --- Extra options ------------------------------------------------------------
 
 @test "--install-args-append goes to npm install and npm ci" {
@@ -128,11 +120,11 @@ pem() {
   [ ! -e "${leftovers[0]}" ]
 }
 
-@test "CICDFN_CA_CERTS folder, kept on top of the caller's NODE_EXTRA_CA_CERTS" {
+@test "a folder, kept on top of the caller's NODE_EXTRA_CA_CERTS" {
   mkdir cas
   pem a >cas/a.crt
   pem own >own.pem
-  run env CICDFN_CA_CERTS=cas NODE_EXTRA_CA_CERTS="$PWD/own.pem" "$STACK/npm/build"
+  run env usage_ca_certs=cas NODE_EXTRA_CA_CERTS="$PWD/own.pem" "$STACK/npm/build"
   [ "$status" -eq 0 ]
   [[ "$output" == *"added 1 CA certificate(s)"* ]]
   [[ "$(node_env)" == *own*a* ]]

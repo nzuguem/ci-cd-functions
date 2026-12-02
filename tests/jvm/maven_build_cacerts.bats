@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# Tests for the CA import of maven:build (--ca-certs / CICDFN_CA_CERTS)
+# Tests for the CA import of maven:build (--ca-certs)
 
 load helpers/sandbox
 
@@ -9,7 +9,7 @@ setup() {
   stub_mvn 3.9.6
   export TMPDIR="$BATS_TEST_TMPDIR/tmp"
   mkdir -p "$TMPDIR"
-  unset CICDFN_CA_CERTS RUNNER_TEMP
+  unset RUNNER_TEMP
 }
 
 # pem <name...>: one fake PEM certificate per name, concatenated (a bundle)
@@ -33,13 +33,13 @@ import_count() { grep -c "^keytool -importcert" "$CALLS" || true; }
   [[ "$output" == *"added 2 CA certificate(s) to a copy of the JDK truststore"* ]]
 }
 
-@test "CICDFN_CA_CERTS with a folder picks up *.crt, *.pem and *.cer only" {
+@test "a folder picks up *.crt, *.pem and *.cer only" {
   mkdir cas
   pem a >cas/a.crt
   pem b >cas/b.pem
   pem c >cas/c.cer
   echo "not a cert" >cas/readme.txt
-  run env CICDFN_CA_CERTS=cas "$STACK/maven/build"
+  run env usage_ca_certs=cas "$STACK/maven/build"
   [ "$status" -eq 0 ]
   [ "$(import_count)" -eq 3 ]
   [[ "$(imports)" != *readme* ]]

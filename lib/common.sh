@@ -88,10 +88,10 @@ cicdfn_die() {
 
 # cicdfn_run <cmd> [args...]
 # Prints the command (dimmed), then runs it unless dry-run is on
-# (--dry-run flag or CICDFN_DRY_RUN=true).
+# (--dry-run flag, or CICDFN_DRY_RUN=true through its env= in mise).
 cicdfn_run() {
   printf '%s+ %s%s\n' "$CICDFN_C_DIM" "$*" "$CICDFN_C_RESET" >&2
-  if cicdfn_is_true "${usage_dry_run:-${CICDFN_DRY_RUN:-false}}"; then
+  if cicdfn_is_true "${usage_dry_run:-false}"; then
     cicdfn_log_info "dry-run: command not executed"
     return 0
   fi

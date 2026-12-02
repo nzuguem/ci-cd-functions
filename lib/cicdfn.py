@@ -96,8 +96,8 @@ def die(code: int, message: str) -> NoReturn:
 
 
 def dry_run() -> bool:
-    """--dry-run flag or CICDFN_DRY_RUN=true."""
-    return is_true(os.environ.get("usage_dry_run", os.environ.get("CICDFN_DRY_RUN", "false")))
+    """--dry-run flag, or CICDFN_DRY_RUN=true through its env= in mise."""
+    return is_true(os.environ.get("usage_dry_run", "false"))
 
 
 def run(*cmd: str) -> None:

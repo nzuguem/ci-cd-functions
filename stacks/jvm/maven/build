@@ -7,8 +7,8 @@
 #USAGE flag "--skip-tests" help="Skip tests (-DskipTests)"
 #USAGE flag "--maven-opts-append <opts>" help="JVM options appended to MAVEN_OPTS, use = (e.g. --maven-opts-append=-Xmx2g)"
 #USAGE flag "--maven-args-append <args>" help="Maven arguments appended to MAVEN_ARGS, use = (e.g. --maven-args-append='-T 1C'), Maven >= 3.9"
-#USAGE flag "--ca-certs <paths>" help="CA certificate files or folders (PEM/DER), space-separated, added to a copy of the JDK truststore (default: CICDFN_CA_CERTS)"
-#USAGE flag "--dry-run" help="Print the command without running it"
+#USAGE flag "--ca-certs <paths>" help="CA certificate files or folders (PEM/DER), space-separated, added to a copy of the JDK truststore" env="CICDFN_CA_CERTS"
+#USAGE flag "--dry-run" help="Print the command without running it" env="CICDFN_DRY_RUN"
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
@@ -60,7 +60,7 @@ args+=($goals)
 
 # User-provided CAs: imported into a copy of the JDK truststore, which Maven
 # then uses. Done before --maven-opts-append so a caller can still override.
-ca_certs="${usage_ca_certs:-${CICDFN_CA_CERTS:-}}"
+ca_certs="${usage_ca_certs:-}"
 if [[ -n "$ca_certs" ]]; then
   # Space-separated list of files or folders, on purpose
   # shellcheck disable=SC2086

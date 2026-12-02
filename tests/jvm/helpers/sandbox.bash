@@ -20,7 +20,7 @@ setup_sandbox() {
   done
   export PATH="$STUB_BIN:$SYS_BIN"
 
-  unset CICDFN_DRY_RUN CICDFN_COLOR NO_COLOR FORCE_COLOR CI GITHUB_ACTIONS \
+  unset usage_dry_run usage_ca_certs CICDFN_COLOR NO_COLOR FORCE_COLOR CI GITHUB_ACTIONS \
     MAVEN_OPTS MAVEN_ARGS
   cd "$BATS_TEST_TMPDIR" || return 1
   : >pom.xml

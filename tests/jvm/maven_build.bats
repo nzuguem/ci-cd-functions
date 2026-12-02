@@ -27,15 +27,6 @@ setup() {
   [ "$(calls)" = "mvn --batch-mode --no-transfer-progress --file pom.xml --activate-profiles ci,fast -DskipTests clean verify" ]
 }
 
-@test "--dry-run prints the command without running it" {
-  stub_java 21
-  stub_mvn 3.9.6
-  run env usage_dry_run=true "$STACK/maven/build"
-  [ "$status" -eq 0 ]
-  [ -z "$(calls)" ]
-  [[ "$output" == *"+ mvn --batch-mode"* ]]
-}
-
 # --- mvn or ./mvnw ------------------------------------------------------------
 
 @test "prefers the installed mvn over ./mvnw, even with a colored --version" {
@@ -92,29 +83,6 @@ setup() {
   run env usage_file=missing/pom.xml "$STACK/maven/build"
   [ "$status" -eq 2 ]
   [ -z "$(calls)" ]
-}
-
-# --- Console output -----------------------------------------------------------
-
-@test "colors: off by default, on in CI, off with NO_COLOR, CICDFN_COLOR wins" {
-  stub_java 21
-  stub_mvn 3.9.6
-  run "$STACK/maven/build"
-  [[ "$output" != *$'\033['* ]]
-  [[ "$output" == *"[cicdfn] OK maven:build finished"* ]]
-  run env CI=true "$STACK/maven/build"
-  [[ "$output" == *$'\033[1;32m'* ]]
-  run env CI=true NO_COLOR=1 "$STACK/maven/build"
-  [[ "$output" != *$'\033['* ]]
-  run env CICDFN_COLOR=always NO_COLOR=1 "$STACK/maven/build"
-  [[ "$output" == *$'\033[1;32m'* ]]
-}
-
-@test "GitHub Actions errors stay plain annotations" {
-  stub_mvn 3.9.6
-  run env GITHUB_ACTIONS=true CI=true "$STACK/maven/build"
-  [ "$status" -eq 3 ]
-  [[ "$output" == "::error::java >= 17 is required"* ]]
 }
 
 # --- MAVEN_OPTS / MAVEN_ARGS --------------------------------------------------

@@ -95,8 +95,8 @@ The Dagger pipeline is a Dagger **module** (`dagger init --sdk=java`), not a sta
 | `--skip-tests` | | `-DskipTests` |
 | `--maven-opts-append <opts>` | | Appended to `MAVEN_OPTS` (JVM options, e.g. `-Xmx2g`) |
 | `--maven-args-append <args>` | | Appended to `MAVEN_ARGS` (Maven arguments, e.g. `-T 1C`) |
-| `--ca-certs <paths>` | `$CICDFN_CA_CERTS` | CA certificate files or folders to trust (see below) |
-| `--dry-run` | | Print the command only |
+| `--ca-certs <paths>` | | CA certificate files or folders to trust (see below), env `CICDFN_CA_CERTS` |
+| `--dry-run` | | Print the command only, env `CICDFN_DRY_RUN` |
 
 Maven always runs with `--batch-mode --no-transfer-progress`. The installed `mvn` (>= 3.9) is used first; the project's `./mvnw` is only used when `mvn` is missing or too old. So in the images, or behind a proxy the wrapper can't go through, nothing is downloaded. The trade-off: the Maven version pinned by the wrapper is ignored when a recent enough `mvn` is installed.
 
@@ -133,8 +133,8 @@ Limits:
 | `--install <mode>` | `auto` | `auto`, `ci`, `install` or `skip` |
 | `--install-args-append <opts>` | | Appended to `npm ci` / `npm install` (e.g. `--legacy-peer-deps`) |
 | `--script-args <args>` | | Passed to the script after `--` (`npm run build -- <args>`) |
-| `--ca-certs <paths>` | `$CICDFN_CA_CERTS` | CA certificate files or folders to trust (see below) |
-| `--dry-run` | | Print the commands only |
+| `--ca-certs <paths>` | | CA certificate files or folders to trust (see below), env `CICDFN_CA_CERTS` |
+| `--dry-run` | | Print the commands only, env `CICDFN_DRY_RUN` |
 
 With `--install auto`, the task runs `npm ci` in CI (`CI=true`, set by GitHub Actions and GitLab CI) and `npm install` otherwise. `npm ci` needs a committed lockfile (`package-lock.json` or `npm-shrinkwrap.json`): without one, the task fails with code 2 before running anything. Locally the lockfile is optional, and `npm install` creates or updates it. Both run with `--no-audit --no-fund`.
 
@@ -264,7 +264,7 @@ A user id with no home in the image (e.g. `docker run --user 1000:1000`) gets `H
 ## Task conventions
 
 - **Exit codes**: `0` success, `1` error from the called tool, `2` invalid argument, `3` tool missing or too old.
-- **Environment**: `CICDFN_DRY_RUN=true` is equivalent to `--dry-run`.
+- **Environment**: a flag with an environment variable alternative declares it with mise's `env=` (shown by `mise run <task> --help`), e.g. `CICDFN_DRY_RUN=true` for `--dry-run`. The flag wins over the variable. mise resolves it, so the variable only works through `mise run`, not when the script is run directly.
 - **Shell namespace**: every function and variable of the library is prefixed with `cicdfn_` / `CICDFN_`.
 - **Portability**: bash >= 3.2 (macOS), LF line endings. Tasks run in the directory `mise run` was started from.
 - **Console output** (stderr), colored by level:
