@@ -26,7 +26,7 @@ experimental = true            # git includes are experimental
 [task_config]
 includes = [
   "mise-tasks",                # includes replaces the default folders
-  "git::https://github.com/nzuguem/ci-cd-functions.git//stacks/jvm?ref=v0.1.0",
+  "git::https://github.com/nzuguem/ci-cd-functions.git//stacks/jvm?ref=main",
 ]
 ```
 

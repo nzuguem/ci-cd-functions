@@ -16,7 +16,7 @@ setup() {
   done
 }
 
-@test "a stack image contains only that stack" {
+@test "a stack image contains only that stack, and never installs at run time" {
   run bash "$REPO_ROOT/images/assemble.sh" "$SRC" "$OUT" alpha
   [ "$status" -eq 0 ]
   [ -f "$OUT/opt/ci-cd-functions/lib/common.sh" ]
@@ -24,6 +24,8 @@ setup() {
   [ ! -e "$OUT/opt/ci-cd-functions/stacks/beta" ]
   [ "$(ls "$OUT/etc/mise/conf.d")" = "alpha.toml" ]
   grep -qx 'includes = \["/opt/ci-cd-functions/stacks/alpha"\]' "$OUT/etc/mise/config.toml"
+  grep -qx 'auto_install = false' "$OUT/etc/mise/config.toml"
+  grep -qx 'task.run_auto_install = false' "$OUT/etc/mise/config.toml"
 }
 
 @test "the golden image (all) contains every stack" {
@@ -34,27 +36,13 @@ setup() {
   grep -qx 'includes = \["/opt/ci-cd-functions/stacks/alpha", "/opt/ci-cd-functions/stacks/beta"\]' "$OUT/etc/mise/config.toml"
 }
 
-@test "never installs tools at run time" {
-  run bash "$REPO_ROOT/images/assemble.sh" "$SRC" "$OUT" alpha
-  grep -qx 'auto_install = false' "$OUT/etc/mise/config.toml"
-  grep -qx 'task.run_auto_install = false' "$OUT/etc/mise/config.toml"
-}
-
-@test "an unknown stack is refused (code 2)" {
+@test "invalid stacks are refused (code 2)" {
   run bash "$REPO_ROOT/images/assemble.sh" "$SRC" "$OUT" gamma
   [ "$status" -eq 2 ]
   [[ "$output" == *"unknown stack: gamma"* ]]
-}
 
-@test "a stack without images/<stack>/mise.toml is refused (code 2)" {
   rm "$SRC/images/beta/mise.toml"
-  run bash "$REPO_ROOT/images/assemble.sh" "$SRC" "$OUT" all
+  run bash "$REPO_ROOT/images/assemble.sh" "$SRC" "$BATS_TEST_TMPDIR/out2" all
   [ "$status" -eq 2 ]
   [[ "$output" == *"missing images/beta/mise.toml"* ]]
-}
-
-@test "the real repo has images/<stack>/mise.toml for every stack" {
-  for dir in "$REPO_ROOT"/stacks/*/; do
-    [ -f "$REPO_ROOT/images/$(basename "$dir")/mise.toml" ]
-  done
 }

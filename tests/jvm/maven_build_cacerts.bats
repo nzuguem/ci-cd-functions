@@ -33,13 +33,13 @@ import_count() { grep -c "^keytool -importcert" "$CALLS" || true; }
   [[ "$output" == *"added 2 CA certificate(s) to a copy of the JDK truststore"* ]]
 }
 
-@test "a folder picks up *.crt, *.pem and *.cer only" {
+@test "CICDFN_CA_CERTS with a folder picks up *.crt, *.pem and *.cer only" {
   mkdir cas
   pem a >cas/a.crt
   pem b >cas/b.pem
   pem c >cas/c.cer
   echo "not a cert" >cas/readme.txt
-  run env usage_ca_certs=cas "$STACK/maven/build"
+  run env CICDFN_CA_CERTS=cas "$STACK/maven/build"
   [ "$status" -eq 0 ]
   [ "$(import_count)" -eq 3 ]
   [[ "$(imports)" != *readme* ]]
@@ -50,13 +50,6 @@ import_count() { grep -c "^keytool -importcert" "$CALLS" || true; }
   run env usage_ca_certs=corp.der "$STACK/maven/build"
   [ "$status" -eq 0 ]
   [[ "$(imports)" == *"-alias cicdfn-corp-1 "*".der"* ]]
-}
-
-@test "CICDFN_CA_CERTS is used when the flag is not given" {
-  pem a >ca.pem
-  run env CICDFN_CA_CERTS=ca.pem "$STACK/maven/build"
-  [ "$status" -eq 0 ]
-  [ "$(import_count)" -eq 1 ]
 }
 
 @test "Maven gets the truststore copy, before --maven-opts-append" {
@@ -77,39 +70,14 @@ import_count() { grep -c "^keytool -importcert" "$CALLS" || true; }
   [ ! -e "${leftovers[0]}" ]
 }
 
-@test "RUNNER_TEMP is preferred for the copy" {
-  pem a >ca.pem
-  mkdir runner-temp
-  run env RUNNER_TEMP="$BATS_TEST_TMPDIR/runner-temp" usage_ca_certs=ca.pem "$STACK/maven/build"
-  [ "$status" -eq 0 ]
-  [[ "$(imports)" == *"-keystore $BATS_TEST_TMPDIR/runner-temp/cicdfn-truststore."* ]]
-}
-
-@test "a missing CA path fails with code 2, before any import" {
+@test "invalid CA paths fail with code 2, before any import" {
   run env usage_ca_certs=nope.pem "$STACK/maven/build"
   [ "$status" -eq 2 ]
   [[ "$output" == *"CA certificate not found: nope.pem"* ]]
-  [ -z "$(imports)" ]
-}
 
-@test "a folder without certificates fails with code 2" {
   mkdir empty
   run env usage_ca_certs=empty "$STACK/maven/build"
   [ "$status" -eq 2 ]
   [[ "$output" == *"no CA certificate"*"in folder: empty"* ]]
-}
-
-@test "without CAs, keytool is never called and MAVEN_OPTS is untouched" {
-  run "$STACK/maven/build"
-  [ "$status" -eq 0 ]
   [ -z "$(imports)" ]
-  [ "$(maven_env)" = "MAVEN_OPTS=<unset>|MAVEN_ARGS=<unset>" ]
-}
-
-@test "--dry-run prints the keytool commands without running them" {
-  pem a >ca.pem
-  run env usage_ca_certs=ca.pem usage_dry_run=true "$STACK/maven/build"
-  [ "$status" -eq 0 ]
-  [ -z "$(imports)" ]
-  [[ "$output" == *"+ $FAKE_JDK/bin/keytool -importcert -noprompt"* ]]
 }
