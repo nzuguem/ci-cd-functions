@@ -257,7 +257,7 @@ jobs:
 
 The tasks are loaded from the image's system config (`/etc/mise/config.toml`), so the project needs no include. If the project's `mise.toml` has its own `task_config.includes`, those override the image's: run with `MISE_IGNORED_CONFIG_PATHS="$PWD/mise.toml"` to use only the image's tasks.
 
-The images work with a non-root user: the mise state and the mise and uv caches go to `/tmp`. They also contain `git`.
+The images work with a non-root user: the mise state and the mise and uv caches go to `/tmp`. They also contain `git`, and [fnox](https://fnox.jdx.dev) to load secrets (`fnox exec -- mise run maven:build`); the tools of every image are in `images/common/mise.toml`.
 
 A user id with no home in the image (e.g. `docker run --user 1000:1000`) gets `HOME=/`, which it can't write to, while Maven needs `~/.m2` and npm `~/.npm`. So `maven:build` and `npm:build` check `HOME` first: when it isn't writable, they move it to `<RUNNER_TEMP or TMPDIR>/cicdfn-home-<uid>` and log it (`[cicdfn] HOME (/) is not writable: using /tmp/cicdfn-home-1000`). A writable `HOME`, such as the one GitHub Actions sets in `container:` jobs, is never changed. To keep the Maven repository or the npm cache between jobs, give a `HOME` (or `-Dmaven.repo.local`, `npm_config_cache`) that your CI caches.
 
@@ -323,6 +323,7 @@ lib/cicdfn.py               Python port of common.sh, for the Python tasks
 stacks/<stack>/<ns>/<task>  executable task files -> <ns>:<task>
 stacks/<stack>/<stack>-tools  prints the stack's mise tools (same script in every stack)
 images/Dockerfile           single Dockerfile for stack and golden images
+images/common/             tools of every image (mise.toml, e.g. fnox) and their smoke tests
 images/<stack>/             everything about one domain's image:
   mise.toml                   tools installed in the image (mise [tools])
   <element>.smoke.sh          one smoke test per element (e.g. java, maven)

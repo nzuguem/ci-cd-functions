@@ -4,8 +4,9 @@
 #   1. every task of every stack is visible, and no other task is;
 #   2. every tool declared for the stacks is installed, and each
 #      <stack>-tools task prints them;
-#   3. every smoke test of every stack (images/<stack>/<element>.smoke.sh)
-#      passes, each one in its own empty temporary folder.
+#   3. every smoke test of the common tools (images/common) and of every
+#      stack (images/<stack>/<element>.smoke.sh) passes, each one in its own
+#      empty temporary folder.
 #
 # Usage (the images/ folder is mounted read-only):
 #   docker run --rm -v "$PWD/images:/cicdfn-images:ro" ci-cd-functions/jvm:dev \
@@ -60,7 +61,8 @@ done
 ok "tools tasks: $(for stack in $stacks; do printf '%s-tools ' "$stack"; done)"
 
 # --- 3. Smoke tests ----------------------------------------------------------
-for stack in $stacks; do
+# common: tools of every image (images/common), then each stack
+for stack in common $stacks; do
   for smoke in "$here/$stack"/*.smoke.sh; do
     [[ -f "$smoke" ]] || continue
     element="$(basename "$smoke" .smoke.sh)"

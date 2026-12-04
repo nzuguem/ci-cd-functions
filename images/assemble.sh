@@ -8,6 +8,7 @@
 #   opt/ci-cd-functions/images/<stack>/mise.toml  tools of each stack, read by
 #                                       its <stack>-tools task
 #   opt/ci-cd-functions/image-stacks    selected stacks, one per line
+#   etc/mise/conf.d/_common.toml        tools of every image (images/common/mise.toml)
 #   etc/mise/conf.d/<stack>.toml        tools of each stack (images/<stack>/mise.toml)
 #   etc/mise/config.toml                settings + task includes (generated)
 #
@@ -41,6 +42,10 @@ set -- $wanted
 prefix=/opt/ci-cd-functions
 mkdir -p "$out$prefix/stacks" "$out/etc/mise/conf.d"
 cp -R "$src/lib" "$out$prefix/lib"
+
+# Tools of every image, whatever its stacks (e.g. fnox)
+[[ -f "$src/images/common/mise.toml" ]] || die "missing images/common/mise.toml (tools of every image)"
+cp "$src/images/common/mise.toml" "$out/etc/mise/conf.d/_common.toml"
 : >"$out$prefix/image-stacks"
 
 includes=""
@@ -65,6 +70,8 @@ auto_install = false
 exec_auto_install = false
 not_found_auto_install = false
 task.run_auto_install = false
+status.show_tools = true
+status.show_env = true
 
 [task_config]
 includes = [$includes]

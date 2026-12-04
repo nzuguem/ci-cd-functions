@@ -1,0 +1,4 @@
+[tools]
+# Installed in every image (stacks and golden): secrets for the tasks,
+# e.g. fnox exec -- mise run maven:build
+fnox = "1.51"
