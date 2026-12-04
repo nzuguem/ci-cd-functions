@@ -12,7 +12,7 @@ ruff = "0.17"
 [task_config]
 # Dogfooding: the stack tasks are usable in this repo too.
 # Note: includes replaces the default task folders (mise-tasks, ...).
-includes = ["stacks/jvm", "stacks/node", "stacks/release"]
+includes = ["stacks/jvm", "stacks/node", "stacks/release", "stacks/container"]
 
 [tasks.lint]
 description = "Static analysis and formatting check: shellcheck + shfmt (bash), ruff (Python)"
@@ -44,7 +44,8 @@ run = """
 image="{{usage.image}}"
 stacks="$image"
 if [ "$image" = golden ]; then stacks=all; fi
-docker build -f images/Dockerfile --build-arg STACKS="$stacks" -t "ci-cd-functions/$image:dev" .
+# Dogfooding: built with the docker:build task of the container stack
+mise run docker:build --file images/Dockerfile --build-args "STACKS=$stacks" --tag "ci-cd-functions/$image:dev"
 """
 
 [tasks."image:verify"]

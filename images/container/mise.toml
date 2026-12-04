@@ -1,0 +1,3 @@
+[tools]
+docker-cli = "29"
+"aqua:docker/buildx" = "0.39"

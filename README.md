@@ -8,7 +8,7 @@ Ready-to-use [mise](https://mise.jdx.dev) tasks, grouped into **stacks**, that b
 
 Tasks **check** that the tools they need are present (and recent enough), but **never install** them. Each stack also has a Docker image holding its tools and tasks, and a **golden** image holds every stack.
 
-> Status: POC. Three stacks (`jvm`, `node`, `release`), with `maven:build`, `npm:build`, `git:next-version` and `git:changelog`.
+> Status: POC. Four stacks (`jvm`, `node`, `release`, `container`), with `maven:build`, `npm:build`, `git:next-version`, `git:changelog` and `docker:build`.
 
 ## Stacks
 
@@ -17,8 +17,9 @@ Tasks **check** that the tools they need are present (and recent enough), but **
 | `jvm` | `maven:build` | java >= 17, mvn >= 3.9.0 (`./mvnw` as a fallback) | temurin 25, maven 3.10 |
 | `node` | `npm:build` | node >= 22, npm >= 10 | node 24 (with its npm) |
 | `release` | `git:next-version`, `git:changelog` | git >= 2.30; uv + python >= 3.11 | uv 0.13, python 3.14 |
+| `container` | `docker:build` | buildx >= 0.20 (`docker buildx`, or a standalone buildx) | docker-cli 29, buildx 0.39 |
 
-A stack is the unit you include; a task's prefix is the tool it drives (`maven:`, `npm:`). Every stack also has a **`<stack>-tools`** task (`jvm-tools`, `node-tools`, `release-tools`) that prints the mise tools it needs (see [below](#stack-tools)).
+A stack is the unit you include; a task's prefix is the tool it drives (`maven:`, `npm:`). Every stack also has a **`<stack>-tools`** task (`jvm-tools`, `node-tools`, `release-tools`, `container-tools`) that prints the mise tools it needs (see [below](#stack-tools)).
 
 ## Usage in a project
 
@@ -35,6 +36,7 @@ includes = [
   "git::https://github.com/nzuguem/ci-cd-functions.git//stacks/jvm?ref=main",
   "git::https://github.com/nzuguem/ci-cd-functions.git//stacks/node?ref=main",
   "git::https://github.com/nzuguem/ci-cd-functions.git//stacks/release?ref=main",
+  "git::https://github.com/nzuguem/ci-cd-functions.git//stacks/container?ref=main",
 ]
 ```
 
@@ -46,6 +48,8 @@ mise run npm:build                                    # npm install (npm ci in C
 mise run npm:build --script test --dir frontend
 mise run git:next-version                             # e.g. 1.4.0, from the last tag and the commits since
 mise run git:changelog --from v1.2.0 --to v1.3.0       # Markdown changelog of a range
+mise run docker:build --tag app:dev                   # docker buildx build --load .
+mise run docker:build --tag registry.example/app:1.0.0 --push
 ```
 
 ### `<stack>-tools`
@@ -233,6 +237,56 @@ Prints a Markdown changelog of the Conventional Commits in `<from>..<to>`, with 
 
 This task is written in **Python** (see [Python tasks](#python-tasks)).
 
+### `docker:build`
+
+| Flag | Default | Effect |
+|---|---|---|
+| `-C, --context <dir>` | `.` | Build context folder |
+| `-f, --file <Dockerfile>` | `<context>/Dockerfile` | `--file` passed to buildx |
+| `-t, --tag <tags>` | | Space-separated tags, one `--tag` each |
+| `--build-args <args>` | | Space-separated `KEY=VALUE`, one `--build-arg` each |
+| `--target <stage>` | | Stage of the Dockerfile to build |
+| `--platform <list>` | | Comma-separated platforms (`linux/amd64,linux/arm64`) |
+| `--push` | | Push to the registry instead of loading into the daemon (needs a `--tag`) |
+| `--buildx-args-append <args>` | | Appended to `buildx build` (e.g. `--cache-from type=gha`) |
+| `--dry-run` | | Print the command only, env `CICDFN_DRY_RUN` |
+
+The image is built with [buildx](https://github.com/docker/buildx) (BuildKit). By default it is loaded into the daemon (`--load`), so `docker run` or `docker push` can use it next. With `--push` it goes straight to its registry, which a multi-platform build needs (unless the daemon uses the containerd image store). The task never logs in: run `docker login` first (buildx reads the same `~/.docker/config.json`).
+
+buildx is looked for in this order: the docker CLI plugin (`docker buildx`, as with Docker Desktop or the GitHub runners), then a standalone buildx binary in `PATH` (`docker-buildx`, `buildx`, or `docker-cli-plugin-docker-buildx`, the name `mise use aqua:docker/buildx` installs). The first one >= 0.20 wins. buildx run standalone works the same, and talks to the daemon itself.
+
+The images hold no Docker daemon: the CI provides one, through `DOCKER_HOST` or a mounted `/var/run/docker.sock`.
+
+```yaml
+# GitLab CI: a docker:dind service
+image:
+  image: ghcr.io/nzuguem/ci-cd-functions/container:latest
+  services: [docker:29-dind]
+  variables:
+    DOCKER_HOST: tcp://docker:2376
+    DOCKER_TLS_CERTDIR: /certs
+    DOCKER_CERT_PATH: /certs/client
+    DOCKER_TLS_VERIFY: "1"
+  script:
+    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+    - mise run docker:build --tag "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA" --push
+```
+
+```yaml
+# GitHub Actions: the runner's daemon, through its socket
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/nzuguem/ci-cd-functions/container:latest
+      volumes: ["/var/run/docker.sock:/var/run/docker.sock"]
+    steps:
+      - uses: actions/checkout@v4
+      - run: mise run docker:build --tag app:${{ github.sha }}
+```
+
+As with the other tasks, values starting with `-` must be given with `=` (`--buildx-args-append='--cache-from type=gha'`). Lists are split on spaces (no quoting inside a value), and build arguments are **printed** with the command: give secrets to the build with buildx `--secret` (through `--buildx-args-append`), never with `--build-args`.
+
 ## Images
 
 | Image | Content |
@@ -318,7 +372,7 @@ A task can also be a Python script, started by [uv](https://docs.astral.sh/uv/) 
 
 ```
 lib/common.sh               shared helpers (cicdfn_log_*, cicdfn_run, cicdfn_require_tool, cicdfn_set_output, cicdfn_ensure_home, cicdfn_ca_files)
-lib/<stack>.sh              helpers of one stack (jvm.sh: truststore, node.sh: CA bundle)
+lib/<stack>.sh              helpers of one stack (jvm.sh: truststore, node.sh: CA bundle, container.sh: buildx lookup)
 lib/cicdfn.py               Python port of common.sh, for the Python tasks
 stacks/<stack>/<ns>/<task>  executable task files -> <ns>:<task>
 stacks/<stack>/<stack>-tools  prints the stack's mise tools (same script in every stack)

@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+#MISE description="Build a container image with docker buildx (loaded into the daemon, or pushed with --push)"
+#MISE dir="{{cwd}}"
+#USAGE flag "-C --context <dir>" help="Build context folder" default="."
+#USAGE flag "-f --file <dockerfile>" help="Dockerfile (default: <context>/Dockerfile)"
+#USAGE flag "-t --tag <tags>" help="Space-separated image tags (e.g. --tag 'app:1.2.0 app:latest')"
+#USAGE flag "--build-args <args>" help="Space-separated KEY=VALUE build arguments, printed with the command (no secrets)"
+#USAGE flag "--target <stage>" help="Stage of the Dockerfile to build"
+#USAGE flag "--platform <platforms>" help="Comma-separated target platforms (e.g. linux/amd64,linux/arm64)"
+#USAGE flag "--push" help="Push the image to its registry instead of loading it into the daemon (needs --tag)"
+#USAGE flag "--buildx-args-append <args>" help="Space-separated options appended to buildx build, use = (e.g. --buildx-args-append='--cache-from type=gha')"
+#USAGE flag "--dry-run" help="Print the command without running it" env="CICDFN_DRY_RUN"
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+# shellcheck source=../../../lib/common.sh
+source "$root/lib/common.sh"
+# shellcheck source=../../../lib/container.sh
+source "$root/lib/container.sh"
+
+readonly BUILDX_MIN_VERSION="0.20"
+
+context="${usage_context:-.}"
+file="${usage_file:-$context/Dockerfile}"
+tags="${usage_tag:-}"
+push=false
+cicdfn_is_true "${usage_push:-false}" && push=true
+
+[[ -d "$context" ]] || cicdfn_die "$CICDFN_EXIT_USAGE" "build context folder not found: $context"
+[[ -f "$file" ]] || cicdfn_die "$CICDFN_EXIT_USAGE" "Dockerfile not found: $file"
+if [[ "$push" == true && -z "${tags// /}" ]]; then
+  cicdfn_die "$CICDFN_EXIT_USAGE" "--push needs at least one --tag (the registry to push to)"
+fi
+
+cicdfn_buildx_resolve "$BUILDX_MIN_VERSION"
+
+# Lists are space-separated on purpose (like maven:build --goals).
+# Build arguments are printed with the command: secrets don't belong there.
+args=(build --file "$file")
+for tag in $tags; do
+  args+=(--tag "$tag")
+done
+for build_arg in ${usage_build_args:-}; do
+  args+=(--build-arg "$build_arg")
+done
+[[ -n "${usage_target:-}" ]] && args+=(--target "$usage_target")
+[[ -n "${usage_platform:-}" ]] && args+=(--platform "$usage_platform")
+if [[ "$push" == true ]]; then
+  args+=(--push)
+else
+  args+=(--load)
+fi
+# shellcheck disable=SC2206
+args+=(${usage_buildx_args_append:-} "$context")
+
+if [[ -n "$tags" ]]; then
+  cicdfn_log_info "building $file as: $tags"
+else
+  cicdfn_log_info "building $file (no tag)"
+fi
+cicdfn_run "${CICDFN_BUILDX[@]}" "${args[@]}"
+if [[ "$push" == true ]]; then
+  cicdfn_log_success "docker:build finished, pushed: $tags"
+else
+  cicdfn_log_success "docker:build finished"
+fi
