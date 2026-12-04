@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+#MISE description="Install or upgrade a Helm 3 release (helm upgrade --install), waiting for it to be ready"
+#MISE dir="{{cwd}}"
+#USAGE flag "-r --release <name>" required=#true help="Name of the release"
+#USAGE flag "-c --chart <chart>" required=#true help="Chart: local folder or .tgz, repo/chart, or oci://registry/chart"
+#USAGE flag "--chart-version <version>" help="Chart version (default: the latest)"
+#USAGE flag "-n --namespace <namespace>" help="Namespace of the release (default: the one of the kubeconfig context)"
+#USAGE flag "--create-namespace" help="Create the namespace if it doesn't exist"
+#USAGE flag "--kube-context <context>" help="kubeconfig context to use (default: the current one)"
+#USAGE flag "--values <files>" help="Space-separated values files (one --values each), the later ones win"
+#USAGE flag "--set <values>" help="Space-separated KEY=VALUE (one --set each), printed with the command (no secrets: use a values file)"
+#USAGE flag "--timeout <duration>" help="How long to wait for the release (and its hooks)" default="5m"
+#USAGE flag "--no-wait" help="Don't wait for the resources and Jobs of the release to be ready"
+#USAGE flag "--atomic" help="Roll the release back if the upgrade fails"
+#USAGE flag "--post-renderer <exe>" help="Executable rewriting the rendered manifests (stdin to stdout), Helm --post-renderer"
+#USAGE flag "--post-renderer-args <args>" help="Space-separated arguments of --post-renderer (one --post-renderer-args each)"
+#USAGE flag "--post-render-kustomize <dir>" help="Kustomization folder applied to the rendered manifests, which it lists as helm-output.yaml in its resources"
+#USAGE flag "--helm-args-append <args>" help="Space-separated options appended to helm upgrade, use = (e.g. --helm-args-append='--history-max 5')"
+#USAGE flag "--dry-run" help="Print the command without running it" env="CICDFN_DRY_RUN"
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+# shellcheck source=../../../lib/common.sh
+source "$root/lib/common.sh"
+# shellcheck source=../../../lib/container.sh
+source "$root/lib/container.sh"
+
+readonly HELM_MIN_VERSION="3.12"
+
+release="${usage_release:-}"
+chart="${usage_chart:-}"
+timeout="${usage_timeout:-5m}"
+post_renderer="${usage_post_renderer:-}"
+post_renderer_args="${usage_post_renderer_args:-}"
+kustomize_dir="${usage_post_render_kustomize:-}"
+
+[[ -n "$release" ]] || cicdfn_die "$CICDFN_EXIT_USAGE" "--release is required"
+[[ -n "$chart" ]] || cicdfn_die "$CICDFN_EXIT_USAGE" "--chart is required"
+if [[ -n "$kustomize_dir" && (-n "$post_renderer" || -n "$post_renderer_args") ]]; then
+  cicdfn_die "$CICDFN_EXIT_USAGE" "--post-render-kustomize can't be combined with --post-renderer or --post-renderer-args (Helm runs a single post-renderer)"
+fi
+if [[ -n "$post_renderer_args" && -z "$post_renderer" ]]; then
+  cicdfn_die "$CICDFN_EXIT_USAGE" "--post-renderer-args needs a --post-renderer"
+fi
+for values in ${usage_values:-}; do
+  case "$values" in
+    http://* | https://*) ;;
+    *) [[ -f "$values" ]] || cicdfn_die "$CICDFN_EXIT_USAGE" "values file not found: $values" ;;
+  esac
+done
+if [[ -n "$kustomize_dir" ]]; then
+  cicdfn_k8s_require_kustomization "$kustomize_dir"
+  # Helm runs the post-renderer from its own folder: absolute path
+  kustomize_dir="$(cd "$kustomize_dir" && pwd)"
+fi
+
+cicdfn_require_tool helm "$HELM_MIN_VERSION"
+if [[ -n "${CICDFN_TOOL_FOUND:-}" ]] && cicdfn_version_ge "$CICDFN_TOOL_FOUND" 4; then
+  cicdfn_die "$CICDFN_EXIT_MISSING_TOOL" \
+    "helm $CICDFN_TOOL_FOUND found, but this task needs Helm 3 (Helm 4 changed post-renderers to plugins, and --atomic): install Helm 3 (e.g. 'mise use helm@3')."
+fi
+# The kustomize post-renderer runs kubectl kustomize
+[[ -n "$kustomize_dir" ]] && cicdfn_require_tool kubectl "$CICDFN_KUBECTL_MIN_VERSION"
+
+args=(upgrade --install "$release" "$chart")
+[[ -n "${usage_chart_version:-}" ]] && args+=(--version "$usage_chart_version")
+[[ -n "${usage_namespace:-}" ]] && args+=(--namespace "$usage_namespace")
+cicdfn_is_true "${usage_create_namespace:-false}" && args+=(--create-namespace)
+[[ -n "${usage_kube_context:-}" ]] && args+=(--kube-context "$usage_kube_context")
+# Lists are space-separated on purpose (like docker:build --build-args).
+# --set values are printed with the command: secrets don't belong there.
+for values in ${usage_values:-}; do
+  args+=(--values "$values")
+done
+for value in ${usage_set:-}; do
+  args+=(--set "$value")
+done
+cicdfn_is_true "${usage_no_wait:-false}" || args+=(--wait --wait-for-jobs)
+args+=(--timeout "$timeout")
+cicdfn_is_true "${usage_atomic:-false}" && args+=(--atomic)
+if [[ -n "$kustomize_dir" ]]; then
+  args+=(--post-renderer "$root/lib/helm-post-render-kustomize.sh" --post-renderer-args "$kustomize_dir")
+elif [[ -n "$post_renderer" ]]; then
+  args+=(--post-renderer "$post_renderer")
+  for arg in $post_renderer_args; do
+    args+=(--post-renderer-args "$arg")
+  done
+fi
+# shellcheck disable=SC2206
+args+=(${usage_helm_args_append:-})
+
+cicdfn_log_info "deploying $chart as release $release${usage_namespace:+ (namespace $usage_namespace)}"
+cicdfn_run helm "${args[@]}"
+cicdfn_log_success "k8s:deploy-with-helm finished: release $release"

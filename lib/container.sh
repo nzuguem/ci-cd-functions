@@ -75,3 +75,77 @@ _cicdfn_buildx_found() { # <label> <min version>
     cicdfn_log_info "using $1 $CICDFN_BUILDX_VERSION"
   fi
 }
+
+# --- Kubernetes --------------------------------------------------------------
+# Shared by the k8s tasks (k8s:deploy, k8s:deploy-with-kustomize,
+# k8s:deploy-with-helm). They never log in: the CI provides the kubeconfig
+# (KUBECONFIG, or ~/.kube/config).
+
+# shellcheck disable=SC2034 # used by the tasks
+CICDFN_KUBECTL_MIN_VERSION="1.28"
+
+# go-template printed by kubectl apply: "Kind/name namespace" per object (no
+# namespace for cluster objects), for one object or a List of several
+CICDFN_K8S_APPLIED_TEMPLATE='{{define "o"}}{{.kind}}/{{.metadata.name}} {{with .metadata.namespace}}{{.}}{{end}}{{"\n"}}{{end}}{{if .items}}{{range .items}}{{template "o" .}}{{end}}{{else}}{{template "o" .}}{{end}}'
+
+# cicdfn_k8s_require_kustomization <dir>
+# Fails (code 2) if <dir> is not a folder holding a kustomization file.
+cicdfn_k8s_require_kustomization() {
+  local dir="$1" name
+  [[ -d "$dir" ]] || cicdfn_die "$CICDFN_EXIT_USAGE" "kustomization folder not found: $dir"
+  for name in kustomization.yaml kustomization.yml Kustomization; do
+    [[ -f "$dir/$name" ]] && return 0
+  done
+  cicdfn_die "$CICDFN_EXIT_USAGE" "no kustomization.yaml (or kustomization.yml, Kustomization) in: $dir"
+}
+
+# cicdfn_k8s_apply <source args...> (e.g. -f app.yaml, or -k overlays/prod)
+# kubectl apply of the sources, then, unless --no-wait or dry-run, a
+# "kubectl rollout status" of every Deployment, StatefulSet and DaemonSet
+# applied (--timeout each). A rollout that doesn't finish fails (code 1).
+# Reads the usage_* flags of the k8s tasks: namespace, kube_context,
+# server_side, kubectl_args_append, timeout, no_wait.
+cicdfn_k8s_apply() {
+  local timeout="${usage_timeout:-5m}" applied ref ns kind waited=0
+  local -a args rollout
+  args=(apply "$@")
+  [[ -n "${usage_namespace:-}" ]] && args+=(--namespace "$usage_namespace")
+  [[ -n "${usage_kube_context:-}" ]] && args+=(--context "$usage_kube_context")
+  cicdfn_is_true "${usage_server_side:-false}" && args+=(--server-side)
+  args+=(-o "go-template=$CICDFN_K8S_APPLIED_TEMPLATE")
+  # shellcheck disable=SC2206 # space-separated on purpose
+  args+=(${usage_kubectl_args_append:-})
+
+  applied="$(cicdfn_run kubectl "${args[@]}")"
+  if cicdfn_is_true "${usage_dry_run:-false}"; then
+    cicdfn_log_info "dry-run: rollout not checked"
+    return 0
+  fi
+  while read -r ref ns <&3; do
+    [[ -n "$ref" ]] && cicdfn_log_info "applied $ref${ns:+ (namespace $ns)}"
+  done 3<<<"$applied"
+  if cicdfn_is_true "${usage_no_wait:-false}"; then
+    cicdfn_log_info "--no-wait: rollout not checked"
+    return 0
+  fi
+
+  # fd 3: kubectl must not read the list on its stdin
+  while read -r ref ns <&3; do
+    kind="${ref%%/*}"
+    case "$kind" in
+      Deployment | StatefulSet | DaemonSet) ;;
+      *) continue ;;
+    esac
+    ref="$(printf '%s' "$kind" | tr '[:upper:]' '[:lower:]')/${ref#*/}"
+    rollout=(rollout status "$ref" --timeout "$timeout")
+    ns="${ns:-${usage_namespace:-}}"
+    [[ -n "$ns" ]] && rollout+=(--namespace "$ns")
+    [[ -n "${usage_kube_context:-}" ]] && rollout+=(--context "$usage_kube_context")
+    cicdfn_run kubectl "${rollout[@]}" ||
+      cicdfn_die 1 "rollout of $ref${ns:+ (namespace $ns)} not finished (timeout $timeout)"
+    waited=$((waited + 1))
+  done 3<<<"$applied"
+  if [[ $waited -eq 0 ]]; then
+    cicdfn_log_info "no Deployment, StatefulSet or DaemonSet to wait for"
+  fi
+}

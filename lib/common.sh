@@ -136,6 +136,9 @@ cicdfn_tool_version() {
   local raw
   case "$1" in
     java) raw="$(java -version 2>&1)" ;; # works on every JDK, including 8
+    # No --version: "Client Version: v1.37.3" / "v3.22.1+g…" (no cluster call)
+    kubectl) raw="$(kubectl version --client 2>/dev/null)" ;;
+    helm) raw="$(helm version --short 2>/dev/null)" ;;
     *) raw="$("$1" --version 2>/dev/null)" ;;
   esac
   # Strip ANSI escape codes first: colored output (e.g. Maven with

@@ -8,7 +8,7 @@ Ready-to-use [mise](https://mise.jdx.dev) tasks, grouped into **stacks**, that b
 
 Tasks **check** that the tools they need are present (and recent enough), but **never install** them. Each stack also has a Docker image holding its tools and tasks, and a **golden** image holds every stack.
 
-> Status: POC. Four stacks (`jvm`, `node`, `release`, `container`), with `maven:build`, `npm:build`, `git:next-version`, `git:changelog` and `docker:build`.
+> Status: POC. Four stacks (`jvm`, `node`, `release`, `container`), with `maven:build`, `npm:build`, `git:next-version`, `git:changelog`, `docker:build`, `k8s:deploy`, `k8s:deploy-with-kustomize` and `k8s:deploy-with-helm`.
 
 ## Stacks
 
@@ -17,7 +17,7 @@ Tasks **check** that the tools they need are present (and recent enough), but **
 | `jvm` | `maven:build` | java >= 17, mvn >= 3.9.0 (`./mvnw` as a fallback) | temurin 25, maven 3.10 |
 | `node` | `npm:build` | node >= 22, npm >= 10 | node 24 (with its npm) |
 | `release` | `git:next-version`, `git:changelog` | git >= 2.30; uv + python >= 3.11 | uv 0.13, python 3.14 |
-| `container` | `docker:build` | buildx >= 0.20 (`docker buildx`, or a standalone buildx) | docker-cli 29, buildx 0.39 |
+| `container` | `docker:build`, `k8s:deploy`, `k8s:deploy-with-kustomize`, `k8s:deploy-with-helm` | buildx >= 0.20 (`docker buildx`, or a standalone buildx); kubectl >= 1.28; helm 3 (>= 3.12, < 4) | docker-cli 29, buildx 0.39, kubectl 1.37, helm 3.22 |
 
 A stack is the unit you include; a task's prefix is the tool it drives (`maven:`, `npm:`). Every stack also has a **`<stack>-tools`** task (`jvm-tools`, `node-tools`, `release-tools`, `container-tools`) that prints the mise tools it needs (see [below](#stack-tools)).
 
@@ -50,6 +50,9 @@ mise run git:next-version                             # e.g. 1.4.0, from the las
 mise run git:changelog --from v1.2.0 --to v1.3.0       # Markdown changelog of a range
 mise run docker:build --tag app:dev                   # docker buildx build --load .
 mise run docker:build --tag registry.example/app:1.0.0 --push
+mise run k8s:deploy --file k8s/ --namespace web         # kubectl apply -f k8s/ + rollout status
+mise run k8s:deploy-with-kustomize --dir overlays/prod # kubectl apply -k overlays/prod + rollout status
+mise run k8s:deploy-with-helm --release web --chart ./chart --values values-prod.yaml
 ```
 
 ### `<stack>-tools`
@@ -287,6 +290,101 @@ jobs:
 
 As with the other tasks, values starting with `-` must be given with `=` (`--buildx-args-append='--cache-from type=gha'`). Lists are split on spaces (no quoting inside a value), and build arguments are **printed** with the command: give secrets to the build with buildx `--secret` (through `--buildx-args-append`), never with `--build-args`.
 
+### `k8s:deploy`, `k8s:deploy-with-kustomize`, `k8s:deploy-with-helm`
+
+Three ways to deploy to Kubernetes. Each one waits by default for what it deployed to be ready, so a failed rollout fails the CI job.
+
+The tasks never log in and never create a kubeconfig. They use the one the CI provides: `KUBECONFIG`, or `~/.kube/config`. Examples: a GitLab agent for Kubernetes, a kubeconfig file from a CI secret, or `aws eks update-kubeconfig` run before the task.
+
+Flags shared by the three tasks:
+
+| Flag | Default | Effect |
+|---|---|---|
+| `-n, --namespace <ns>` | the context's | Namespace of the objects that set none (`kubectl`), or of the release (`helm`) |
+| `--kube-context <name>` | the current one | kubeconfig context |
+| `--timeout <duration>` | `5m` | How long to wait (for each workload with kubectl, for the release with Helm) |
+| `--no-wait` | | Don't wait |
+| `--dry-run` | | Print the commands only, env `CICDFN_DRY_RUN` |
+
+#### `k8s:deploy` and `k8s:deploy-with-kustomize`
+
+| Flag | Default | Effect |
+|---|---|---|
+| `-f, --file <paths>` (`k8s:deploy`, required) | | Space-separated manifest files, folders or URLs, one `-f` each |
+| `-R, --recursive` (`k8s:deploy`) | | Also apply the sub-folders |
+| `-k, --dir <dir>` (`k8s:deploy-with-kustomize`) | `.` | Folder holding the `kustomization.yaml` |
+| `--server-side` | | Server-side apply |
+| `--kubectl-args-append <args>` | | Appended to `kubectl apply` (e.g. `--prune --selector app=web`) |
+
+Both tasks run `kubectl apply` (`-f`, or `-k` with the kustomize built into kubectl, so no other tool is needed) and log each object applied. Then they run `kubectl rollout status` for every Deployment, StatefulSet and DaemonSet among them, in its own namespace. A rollout that doesn't finish within `--timeout` fails the task (code 1).
+
+#### `k8s:deploy-with-helm`
+
+| Flag | Default | Effect |
+|---|---|---|
+| `-r, --release <name>` | (required) | Release name |
+| `-c, --chart <chart>` | (required) | Local folder or `.tgz`, `repo/chart`, or `oci://registry/chart` |
+| `--chart-version <version>` | the latest | Chart version |
+| `--create-namespace` | | Create the namespace if missing |
+| `--values <files>` | | Space-separated values files, one `--values` each (the later ones win) |
+| `--set <values>` | | Space-separated `KEY=VALUE`, one `--set` each |
+| `--atomic` | | Roll the release back if the upgrade fails |
+| `--post-renderer <exe>` | | Helm post-renderer: an executable that reads the rendered manifests on stdin and writes them on stdout |
+| `--post-renderer-args <args>` | | Space-separated arguments of `--post-renderer` |
+| `--post-render-kustomize <dir>` | | Built-in post-renderer: the kustomization of `<dir>` is applied to the rendered manifests |
+| `--helm-args-append <args>` | | Appended to `helm upgrade` (e.g. `--history-max 5`) |
+
+The task runs `helm upgrade --install`, with `--wait --wait-for-jobs` unless `--no-wait` is given. It needs **Helm 3**. Helm 4 is refused (code 3) because it changed post-renderers into plugins and renamed `--atomic`.
+
+The post-renderer lets you change a chart you don't own, such as a third-party chart, without forking it. With `--post-render-kustomize <dir>`, Helm's output is saved as `<dir>/helm-output.yaml`, the folder is built with `kubectl kustomize`, and the file is removed afterwards (one that was already there is put back). The kustomization lists that file in its resources:
+
+```yaml
+# deploy/post-render/kustomization.yaml
+resources: [helm-output.yaml]
+labels:
+  - pairs: {team: web}
+patches:
+  - target: {kind: Deployment, name: web}
+    patch: |-
+      - op: add
+        path: /spec/template/spec/priorityClassName
+        value: high
+```
+
+```sh
+mise run k8s:deploy-with-helm --release web --chart oci://registry.example/charts/web \
+  --chart-version 1.4.0 --namespace web --values deploy/values-prod.yaml \
+  --post-render-kustomize deploy/post-render
+```
+
+Add `helm-output.yaml` to your `.gitignore`. `--post-render-kustomize` can't be combined with `--post-renderer`, because Helm runs a single post-renderer.
+
+```yaml
+# GitLab CI: kubeconfig from a "File" CI variable
+deploy:
+  image: ghcr.io/nzuguem/ci-cd-functions/container:latest
+  variables:
+    KUBECONFIG: $KUBECONFIG_PROD
+  script:
+    - mise run k8s:deploy-with-helm --release web --chart ./chart --namespace web --set "image.tag=$CI_COMMIT_SHORT_SHA"
+```
+
+```yaml
+# GitHub Actions: kubeconfig from a secret
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    container: ghcr.io/nzuguem/ci-cd-functions/container:latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: printf '%s' "$KUBECONFIG_DATA" > "$RUNNER_TEMP/kubeconfig"
+        env: {KUBECONFIG_DATA: "${{ secrets.KUBECONFIG }}"}
+      - run: mise run k8s:deploy-with-kustomize --dir overlays/prod
+        env: {KUBECONFIG: "${{ runner.temp }}/kubeconfig"}
+```
+
+`--set` values are **printed** with the command, like `--build-args`. Secrets go in a values file or a Kubernetes Secret, never in `--set`.
+
 ## Images
 
 | Image | Content |
@@ -372,8 +470,9 @@ A task can also be a Python script, started by [uv](https://docs.astral.sh/uv/) 
 
 ```
 lib/common.sh               shared helpers (cicdfn_log_*, cicdfn_run, cicdfn_require_tool, cicdfn_set_output, cicdfn_ensure_home, cicdfn_ca_files)
-lib/<stack>.sh              helpers of one stack (jvm.sh: truststore, node.sh: CA bundle, container.sh: buildx lookup)
+lib/<stack>.sh              helpers of one stack (jvm.sh: truststore, node.sh: CA bundle, container.sh: buildx lookup, kubectl apply + rollout)
 lib/cicdfn.py               Python port of common.sh, for the Python tasks
+lib/helm-post-render-kustomize.sh  Helm post-renderer of k8s:deploy-with-helm --post-render-kustomize
 stacks/<stack>/<ns>/<task>  executable task files -> <ns>:<task>
 stacks/<stack>/<stack>-tools  prints the stack's mise tools (same script in every stack)
 images/Dockerfile           single Dockerfile for stack and golden images

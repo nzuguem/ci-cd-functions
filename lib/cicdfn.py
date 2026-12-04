@@ -170,7 +170,13 @@ _VERSION = re.compile(r"[0-9]+(?:\.[0-9]+)*")
 
 def tool_version(tool: str) -> str:
     """Installed version of a tool (e.g. 2.47.1), empty if unknown."""
-    args = [tool, "-version"] if tool == "java" else [tool, "--version"]
+    # No --version for kubectl and helm (and no cluster call with these)
+    special = {
+        "java": [tool, "-version"],
+        "kubectl": [tool, "version", "--client"],
+        "helm": [tool, "version", "--short"],
+    }
+    args = special.get(tool, [tool, "--version"])
     try:
         out = subprocess.run(args, capture_output=True, text=True, check=False)
     except OSError:

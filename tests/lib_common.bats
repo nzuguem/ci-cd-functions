@@ -18,3 +18,14 @@ setup() {
   run cicdfn_version_ge 1.8.0 17
   [ "$status" -eq 1 ]
 }
+
+@test "cicdfn_tool_version reads kubectl and helm (no --version flag)" {
+  local bin="$BATS_TEST_TMPDIR/bin"
+  mkdir -p "$bin"
+  printf '#!/usr/bin/env bash\n[[ "$*" == "version --client" ]] && printf "Client Version: v1.37.3\\nKustomize Version: v5.7.1\\n"\n' >"$bin/kubectl"
+  printf '#!/usr/bin/env bash\n[[ "$*" == "version --short" ]] && echo v3.22.1+g0123abc\n' >"$bin/helm"
+  chmod +x "$bin/kubectl" "$bin/helm"
+  PATH="$bin:$PATH"
+  [ "$(cicdfn_tool_version kubectl)" = "1.37.3" ]
+  [ "$(cicdfn_tool_version helm)" = "3.22.1" ]
+}

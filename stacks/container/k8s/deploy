@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+#MISE description="Deploy Kubernetes manifests with kubectl apply, then wait for the rollout"
+#MISE dir="{{cwd}}"
+#USAGE flag "-f --file <paths>" required=#true help="Space-separated manifest files, folders or URLs (one -f each)"
+#USAGE flag "-R --recursive" help="Also apply the manifests of the sub-folders"
+#USAGE flag "-n --namespace <namespace>" help="Namespace of the objects that set none (default: the one of the kubeconfig context)"
+#USAGE flag "--kube-context <context>" help="kubeconfig context to use (default: the current one)"
+#USAGE flag "--server-side" help="Server-side apply"
+#USAGE flag "--timeout <duration>" help="How long to wait for the rollout of each workload" default="5m"
+#USAGE flag "--no-wait" help="Don't wait for the rollout of the Deployments, StatefulSets and DaemonSets"
+#USAGE flag "--kubectl-args-append <args>" help="Space-separated options appended to kubectl apply, use = (e.g. --kubectl-args-append='--prune --selector app=web')"
+#USAGE flag "--dry-run" help="Print the commands without running them" env="CICDFN_DRY_RUN"
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+# shellcheck source=../../../lib/common.sh
+source "$root/lib/common.sh"
+# shellcheck source=../../../lib/container.sh
+source "$root/lib/container.sh"
+
+files="${usage_file:-}"
+[[ -n "${files// /}" ]] || cicdfn_die "$CICDFN_EXIT_USAGE" "--file is required: manifest files, folders or URLs"
+
+# Space-separated on purpose (like docker:build --tag)
+sources=()
+for path in $files; do
+  case "$path" in
+    http://* | https://*) ;;
+    *) [[ -e "$path" ]] || cicdfn_die "$CICDFN_EXIT_USAGE" "manifest not found: $path" ;;
+  esac
+  sources+=(-f "$path")
+done
+cicdfn_is_true "${usage_recursive:-false}" && sources+=(--recursive)
+
+cicdfn_require_tool kubectl "$CICDFN_KUBECTL_MIN_VERSION"
+
+cicdfn_log_info "deploying: $files"
+cicdfn_k8s_apply "${sources[@]}"
+cicdfn_log_success "k8s:deploy finished"
