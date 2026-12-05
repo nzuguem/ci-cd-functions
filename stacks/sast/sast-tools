@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+#MISE description="Print the mise [tools] this stack needs (mise.toml format, the versions of its image)"
+# Same file in every stack: the stack name is the name of this file's folder.
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# shellcheck source=../../lib/common.sh
+source "$root/lib/common.sh"
+
+cicdfn_print_stack_tools "$(basename "$(dirname "${BASH_SOURCE[0]}")")"

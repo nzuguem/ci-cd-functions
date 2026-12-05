@@ -182,7 +182,13 @@ def tool_version(tool: str) -> str:
     except OSError:
         return ""
     raw = out.stdout + out.stderr if tool == "java" else out.stdout
-    match = _VERSION.search(_ANSI.sub("", raw))
+    raw = _ANSI.sub("", raw)
+    if tool == "sonar-scanner":
+        # Log lines start with a timestamp ("15:14:00.311 INFO  SonarScanner
+        # CLI 7.3.0.5189"): only the number after "SonarScanner" is kept
+        found = re.search(r"SonarScanner\D*([0-9][0-9.]*)", raw)
+        raw = found.group(1) if found else ""
+    match = _VERSION.search(raw)
     return match.group(0) if match else ""
 
 

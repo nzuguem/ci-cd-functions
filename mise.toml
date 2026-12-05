@@ -12,7 +12,7 @@ ruff = "0.17"
 [task_config]
 # Dogfooding: the stack tasks are usable in this repo too.
 # Note: includes replaces the default task folders (mise-tasks, ...).
-includes = ["stacks/jvm", "stacks/node", "stacks/release", "stacks/container"]
+includes = ["stacks/jvm", "stacks/node", "stacks/release", "stacks/container", "stacks/sast"]
 
 [tasks.lint]
 description = "Static analysis and formatting check: shellcheck + shfmt (bash), ruff (Python)"

@@ -29,3 +29,12 @@ setup() {
   [ "$(cicdfn_tool_version kubectl)" = "1.37.3" ]
   [ "$(cicdfn_tool_version helm)" = "3.22.1" ]
 }
+
+@test "cicdfn_tool_version reads sonar-scanner past the timestamp of its log lines" {
+  local bin="$BATS_TEST_TMPDIR/bin"
+  mkdir -p "$bin"
+  printf '#!/usr/bin/env bash\necho "15:14:00.304 INFO  Scanner configuration file: /opt/sonar-scanner-7.3.0.5189/conf"\necho "15:14:00.311 INFO  SonarScanner CLI 8.5.0.16571"\n' >"$bin/sonar-scanner"
+  chmod +x "$bin/sonar-scanner"
+  PATH="$bin:$PATH"
+  [ "$(cicdfn_tool_version sonar-scanner)" = "8.5.0.16571" ]
+}

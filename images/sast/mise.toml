@@ -1,0 +1,2 @@
+[tools]
+sonar-scanner-cli = "8.5"

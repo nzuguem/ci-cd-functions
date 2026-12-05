@@ -8,7 +8,7 @@ Ready-to-use [mise](https://mise.jdx.dev) tasks, grouped into **stacks**, that b
 
 Tasks **check** that the tools they need are present (and recent enough), but **never install** them. Each stack also has a Docker image holding its tools and tasks, and a **golden** image holds every stack.
 
-> Status: POC. Four stacks (`jvm`, `node`, `release`, `container`), with `maven:build`, `npm:build`, `git:next-version`, `git:changelog`, `docker:build`, `k8s:deploy`, `k8s:deploy-with-kustomize` and `k8s:deploy-with-helm`.
+> Status: POC. Five stacks (`jvm`, `node`, `release`, `container`, `sast`), with `maven:build`, `npm:build`, `git:next-version`, `git:changelog`, `docker:build`, `k8s:deploy`, `k8s:deploy-with-kustomize`, `k8s:deploy-with-helm` and `sonar:scan`.
 
 ## Stacks
 
@@ -18,8 +18,9 @@ Tasks **check** that the tools they need are present (and recent enough), but **
 | `node` | `npm:build` | node >= 22, npm >= 10 | node 24 (with its npm) |
 | `release` | `git:next-version`, `git:changelog` | git >= 2.30; uv + python >= 3.11 | uv 0.13, python 3.14 |
 | `container` | `docker:build`, `k8s:deploy`, `k8s:deploy-with-kustomize`, `k8s:deploy-with-helm` | buildx >= 0.20 (`docker buildx`, or a standalone buildx); kubectl >= 1.28; helm 3 (>= 3.12, < 4) | docker-cli 29, buildx 0.39, kubectl 1.37, helm 3.22 |
+| `sast` | `sonar:scan` | sonar-scanner >= 6.0 | sonar-scanner-cli 8.5 (with its own JRE) |
 
-A stack is the unit you include; a task's prefix is the tool it drives (`maven:`, `npm:`). Every stack also has a **`<stack>-tools`** task (`jvm-tools`, `node-tools`, `release-tools`, `container-tools`) that prints the mise tools it needs (see [below](#stack-tools)).
+A stack is the unit you include; a task's prefix is the tool it drives (`maven:`, `npm:`). Every stack also has a **`<stack>-tools`** task (`jvm-tools`, `node-tools`, `release-tools`, `container-tools`, `sast-tools`) that prints the mise tools it needs (see [below](#stack-tools)).
 
 ## Usage in a project
 
@@ -37,6 +38,7 @@ includes = [
   "git::https://github.com/nzuguem/ci-cd-functions.git//stacks/node?ref=main",
   "git::https://github.com/nzuguem/ci-cd-functions.git//stacks/release?ref=main",
   "git::https://github.com/nzuguem/ci-cd-functions.git//stacks/container?ref=main",
+  "git::https://github.com/nzuguem/ci-cd-functions.git//stacks/sast?ref=main",
 ]
 ```
 
@@ -53,6 +55,7 @@ mise run docker:build --tag registry.example/app:1.0.0 --push
 mise run k8s:deploy --file k8s/ --namespace web         # kubectl apply -f k8s/ + rollout status
 mise run k8s:deploy-with-kustomize --dir overlays/prod # kubectl apply -k overlays/prod + rollout status
 mise run k8s:deploy-with-helm --release web --chart ./chart --values values-prod.yaml
+mise run sonar:scan --host-url https://sonar.example --project-key app  # analysis + Quality Gate
 ```
 
 ### `<stack>-tools`
@@ -385,6 +388,71 @@ jobs:
 
 `--set` values are **printed** with the command, like `--build-args`. Secrets go in a values file or a Kubernetes Secret, never in `--set`.
 
+### `sonar:scan`
+
+| Flag | Default | Effect |
+|---|---|---|
+| `-C, --dir <dir>` | `.` | Project base folder (`sonar.projectBaseDir`) |
+| `--host-url <url>` | SonarCloud | SonarQube URL (`sonar.host.url`), env `SONAR_HOST_URL` |
+| `--region <region>` | | SonarQube Cloud region (`sonar.region`, e.g. `us`), env `SONAR_REGION` |
+| `--user-home <dir>` | `~/.sonar` | Scanner cache folder (`sonar.userHome`), env `SONAR_USER_HOME` |
+| `-k, --project-key <key>` | (required unless in `sonar-project.properties`) | `sonar.projectKey` |
+| `--project-name <name>` | the key | Project name shown by SonarQube (`sonar.projectName`) |
+| `--organization <org>` | | `sonar.organization` (SonarCloud) |
+| `--sources <paths>` | the scanner's | Comma-separated source folders (`sonar.sources`) |
+| `--project-version <version>` | | `sonar.projectVersion` (e.g. the output of `git:next-version`) |
+| `--properties <props>` | | Space-separated `KEY=VALUE` analysis properties, one `-D` each |
+| `--timeout <seconds>` | `300` | How long to wait for the Quality Gate (`sonar.qualitygate.timeout`) |
+| `--no-wait` | | Don't wait for the Quality Gate |
+| `--skip-jre-provisioning <bool>` | `true` | `false` lets the scanner download the JRE of the server (`sonar.scanner.skipJreProvisioning`), env `SONAR_SCANNER_SKIP_JRE_PROVISIONING` |
+| `--scanner-java-opts-append <opts>` | | Appended to `SONAR_SCANNER_JAVA_OPTS` (JVM options of the scanner engine, e.g. `-Xmx2g`) |
+| `--scanner-args-append <args>` | | Appended to `sonar-scanner` (e.g. `-X` for debug logs) |
+| `--dry-run` | | Print the command only, env `CICDFN_DRY_RUN` |
+
+The task runs the [SonarScanner CLI](https://docs.sonarsource.com/sonarqube-server/analyzing-source-code/scanners/sonarscanner) for any kind of project, against SonarQube Server or SonarQube Cloud. By default it waits for the **Quality Gate** (`sonar.qualitygate.wait=true`): a failed gate, like a failed analysis, fails the task (code 1). With `--no-wait`, the analysis is only sent to the server.
+
+The project key is **required**: `--project-key`, unless `sonar.projectKey` is set in `sonar-project.properties`. The task itself reads no properties file. The scanner reads `sonar-project.properties` (in `--dir`) on its own, and the flags, passed as `-D`, win over it. Other settings (sources, exclusions, coverage reports...) can stay in that file. With no key anywhere, the scanner fails (code 1).
+
+- **Token**: there is no flag for it. The scanner reads `SONAR_TOKEN` itself, so the token never appears on the command line or in the logs. Give it as a masked CI variable, or with fnox (`fnox exec -- mise run sonar:scan`). Without it the task warns, and the analysis runs without authentication.
+- **Nothing installed at run time** (by default): the task passes `sonar.scanner.skipJreProvisioning=true`, so the scanner uses the JRE it ships with instead of downloading one from the server. `--skip-jre-provisioning=false` (or `SONAR_SCANNER_SKIP_JRE_PROVISIONING=false`) lets it download the JRE of the server (SonarQube Server 10.6+ and Cloud), cached in `--user-home`: a deliberate exception to the rule. The scanner engine itself always comes from the server, as with any scanner, and is cached in `--user-home` / `SONAR_USER_HOME` (default `~/.sonar`, under a writable `HOME`, see [Images](#images)). Cache that folder between jobs to skip the download.
+- **JVM options**: `--scanner-java-opts-append` adds to the caller's `SONAR_SCANNER_JAVA_OPTS`, never replacing it, and is not printed (it can carry secrets). These options apply when the engine runs in its own JVM, as with SonarQube Server 10.6+ and SonarQube Cloud. With an older server, the engine runs in the JVM of the CLI, which takes its options from `SONAR_SCANNER_OPTS`.
+- **Java projects**: the CLI doesn't compile. Build first (e.g. `maven:build`), then give the bytecode with `--properties sonar.java.binaries=target/classes`. You can also run `mvn sonar:sonar` through `maven:build --goals`.
+- **History**: SonarQube uses the git history (blame, new code). Clone the full history: `fetch-depth: 0` on GitHub Actions, `GIT_DEPTH: 0` on GitLab CI.
+- **Branches and pull requests**: the scanner detects them by itself on GitHub Actions and GitLab CI, when the SonarQube edition supports them.
+
+```yaml
+# GitLab CI: SONAR_TOKEN and SONAR_HOST_URL are CI variables (the token masked)
+sonar:
+  image: ghcr.io/nzuguem/ci-cd-functions/sast:latest
+  variables:
+    GIT_DEPTH: 0
+    SONAR_USER_HOME: $CI_PROJECT_DIR/.sonar
+  cache:
+    key: sonar
+    paths: [.sonar/cache]
+  script:
+    - mise run sonar:scan --project-key app
+```
+
+```yaml
+# GitHub Actions
+jobs:
+  sonar:
+    runs-on: ubuntu-latest
+    container: ghcr.io/nzuguem/ci-cd-functions/sast:latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - run: mise run sonar:scan --project-key app
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_HOST_URL: ${{ vars.SONAR_HOST_URL }}
+```
+
+As with the other tasks, values starting with `-` must be given with `=` (`--scanner-args-append=-X`). `--properties` values are split on spaces and **printed** with the command: never put a secret there.
+
+Behind a company CA (an internal SonarQube), the scanner's JRE has to trust it. `--ca-certs` is not supported yet: give a ready-made truststore with `--properties "sonar.scanner.truststorePath=<file> sonar.scanner.truststorePassword=<password>"`, or through `SONAR_SCANNER_OPTS`.
+
 ## Images
 
 | Image | Content |
@@ -470,7 +538,7 @@ A task can also be a Python script, started by [uv](https://docs.astral.sh/uv/) 
 
 ```
 lib/common.sh               shared helpers (cicdfn_log_*, cicdfn_run, cicdfn_require_tool, cicdfn_set_output, cicdfn_ensure_home, cicdfn_ca_files)
-lib/<stack>.sh              helpers of one stack (jvm.sh: truststore, node.sh: CA bundle, container.sh: buildx lookup, kubectl apply + rollout)
+lib/<stack>.sh              helpers of one stack, when it needs some (jvm.sh: truststore, node.sh: CA bundle, container.sh: buildx lookup, kubectl apply + rollout)
 lib/cicdfn.py               Python port of common.sh, for the Python tasks
 lib/helm-post-render-kustomize.sh  Helm post-renderer of k8s:deploy-with-helm --post-render-kustomize
 stacks/<stack>/<ns>/<task>  executable task files -> <ns>:<task>

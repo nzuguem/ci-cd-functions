@@ -139,6 +139,10 @@ cicdfn_tool_version() {
     # No --version: "Client Version: v1.37.3" / "v3.22.1+g…" (no cluster call)
     kubectl) raw="$(kubectl version --client 2>/dev/null)" ;;
     helm) raw="$(helm version --short 2>/dev/null)" ;;
+    # Log lines start with a timestamp ("15:14:00.311 INFO  SonarScanner CLI
+    # 7.3.0.5189"): only the number after "SonarScanner" is kept
+    sonar-scanner) raw="$(sonar-scanner --version 2>/dev/null |
+      LC_ALL=C sed -n 's/.*SonarScanner[^0-9]*\([0-9][0-9.]*\).*/\1/p')" ;;
     *) raw="$("$1" --version 2>/dev/null)" ;;
   esac
   # Strip ANSI escape codes first: colored output (e.g. Maven with

@@ -1,0 +1,102 @@
+#!/usr/bin/env bash
+#MISE description="Analyze a project with the SonarScanner CLI (SonarQube Server or Cloud), waiting for the Quality Gate"
+#MISE dir="{{cwd}}"
+#USAGE flag "-C --dir <dir>" help="Project base folder (sonar.projectBaseDir)" default="."
+#USAGE flag "--host-url <url>" help="SonarQube URL (sonar.host.url), SonarCloud when unset" env="SONAR_HOST_URL"
+#USAGE flag "--region <region>" help="SonarQube Cloud region (sonar.region, e.g. us)" env="SONAR_REGION"
+#USAGE flag "--user-home <dir>" help="Scanner cache folder (sonar.userHome), ~/.sonar when unset" env="SONAR_USER_HOME"
+#USAGE flag "-k --project-key <key>" help="Project key (sonar.projectKey), required unless set in sonar-project.properties"
+#USAGE flag "--project-name <name>" help="Project name shown by SonarQube (sonar.projectName)"
+#USAGE flag "--organization <org>" help="Organization (sonar.organization), SonarCloud only"
+#USAGE flag "--sources <paths>" help="Comma-separated source folders (sonar.sources)"
+#USAGE flag "--project-version <version>" help="Version of the analysis (sonar.projectVersion), e.g. the output of git:next-version"
+#USAGE flag "--properties <props>" help="Space-separated KEY=VALUE analysis properties, one -D each, printed with the command (no secrets)"
+#USAGE flag "--timeout <seconds>" help="How long to wait for the Quality Gate (sonar.qualitygate.timeout)" default="300"
+#USAGE flag "--no-wait" help="Don't wait for the Quality Gate (the task no longer fails when it fails)"
+#USAGE flag "--skip-jre-provisioning <bool>" help="Use the scanner's own JRE instead of downloading the server's (sonar.scanner.skipJreProvisioning), true or false" default="true" env="SONAR_SCANNER_SKIP_JRE_PROVISIONING"
+#USAGE flag "--scanner-java-opts-append <opts>" help="JVM options appended to SONAR_SCANNER_JAVA_OPTS, use = (e.g. --scanner-java-opts-append=-Xmx2g)"
+#USAGE flag "--scanner-args-append <args>" help="Space-separated options appended to sonar-scanner, use = (e.g. --scanner-args-append=-X)"
+#USAGE flag "--dry-run" help="Print the command without running it" env="CICDFN_DRY_RUN"
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+# shellcheck source=../../../lib/common.sh
+source "$root/lib/common.sh"
+
+# 6.0: first version with sonar.scanner.skipJreProvisioning
+readonly SONAR_SCANNER_MIN_VERSION="6.0"
+
+dir="${usage_dir:-.}"
+timeout="${usage_timeout:-300}"
+properties="${usage_properties:-}"
+
+[[ -d "$dir" ]] || cicdfn_die "$CICDFN_EXIT_USAGE" "project folder not found: $dir"
+[[ "$timeout" =~ ^[0-9]+$ ]] || cicdfn_die "$CICDFN_EXIT_USAGE" "--timeout must be a number of seconds: $timeout"
+skip_jre="${usage_skip_jre_provisioning:-true}"
+if cicdfn_is_true "$skip_jre"; then
+  skip_jre=true
+else
+  case "$(printf '%s' "$skip_jre" | tr '[:upper:]' '[:lower:]')" in
+    false | 0 | no | off) skip_jre=false ;;
+    *) cicdfn_die "$CICDFN_EXIT_USAGE" "--skip-jre-provisioning must be true or false: $skip_jre" ;;
+  esac
+fi
+# No properties file is read here: the project key (and the rest) can also
+# come from sonar-project.properties, which the scanner reads itself. Without
+# a key anywhere, the scanner fails.
+
+cicdfn_require_tool sonar-scanner "$SONAR_SCANNER_MIN_VERSION"
+# Without --user-home, the scanner caches its engine in ~/.sonar
+[[ -n "${usage_user_home:-}" ]] || cicdfn_ensure_home
+
+# The token is read by the scanner itself from SONAR_TOKEN: never on the
+# command line, so never printed.
+if [[ -z "${SONAR_TOKEN:-}" ]]; then
+  cicdfn_log_warn "SONAR_TOKEN is not set: the analysis runs without authentication"
+fi
+
+args=("-Dsonar.projectBaseDir=$dir")
+[[ -n "${usage_host_url:-}" ]] && args+=("-Dsonar.host.url=$usage_host_url")
+[[ -n "${usage_region:-}" ]] && args+=("-Dsonar.region=$usage_region")
+[[ -n "${usage_user_home:-}" ]] && args+=("-Dsonar.userHome=$usage_user_home")
+[[ -n "${usage_project_key:-}" ]] && args+=("-Dsonar.projectKey=$usage_project_key")
+[[ -n "${usage_project_name:-}" ]] && args+=("-Dsonar.projectName=$usage_project_name")
+[[ -n "${usage_organization:-}" ]] && args+=("-Dsonar.organization=$usage_organization")
+[[ -n "${usage_sources:-}" ]] && args+=("-Dsonar.sources=$usage_sources")
+[[ -n "${usage_project_version:-}" ]] && args+=("-Dsonar.projectVersion=$usage_project_version")
+wait=true
+cicdfn_is_true "${usage_no_wait:-false}" && wait=false
+if [[ "$wait" == true ]]; then
+  args+=(-Dsonar.qualitygate.wait=true "-Dsonar.qualitygate.timeout=$timeout")
+fi
+# By default, tools are never installed at run time: the scanner uses its
+# own JRE instead of downloading the one of the server. Always passed, so the
+# flag wins over what the scanner would read from the environment.
+args+=("-Dsonar.scanner.skipJreProvisioning=$skip_jre")
+if [[ "$skip_jre" == false ]]; then
+  cicdfn_log_info "JRE provisioning on: the scanner may download the JRE of the server (cached in sonar.userHome)"
+fi
+# Properties are space-separated on purpose (like docker:build --build-args),
+# and printed with the command: secrets don't belong there.
+for property in $properties; do
+  args+=("-D$property")
+done
+# shellcheck disable=SC2206 # space-separated on purpose
+args+=(${usage_scanner_args_append:-})
+
+# Append to the caller's SONAR_SCANNER_JAVA_OPTS (never replace it): JVM
+# options of the scanner engine (sonar.scanner.javaOpts). Not logged: they
+# can carry secrets.
+if [[ -n "${usage_scanner_java_opts_append:-}" ]]; then
+  export SONAR_SCANNER_JAVA_OPTS="${SONAR_SCANNER_JAVA_OPTS:+$SONAR_SCANNER_JAVA_OPTS }$usage_scanner_java_opts_append"
+  cicdfn_log_info "appending to SONAR_SCANNER_JAVA_OPTS"
+fi
+
+cicdfn_log_info "analyzing $dir${usage_host_url:+ on $usage_host_url}"
+cicdfn_run sonar-scanner "${args[@]}" ||
+  cicdfn_die 1 "sonar-scanner failed (analysis error, or Quality Gate failed: see above)"
+if [[ "$wait" == true ]] && ! cicdfn_is_true "${usage_dry_run:-false}"; then
+  cicdfn_log_success "sonar:scan finished, Quality Gate passed"
+else
+  cicdfn_log_success "sonar:scan finished (Quality Gate not checked)"
+fi
